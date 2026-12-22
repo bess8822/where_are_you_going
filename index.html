@@ -1,0 +1,2869 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lily's 3D Town - 英文語音問路大冒險</title>
+    <!-- Google Fonts: Nunito for friendly English ESL readability & Noto Sans TC for Chinese UI -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D Town -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for Synthesized Sound Effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        /* Custom game styling & animations */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Nunito', 'Noto Sans TC', sans-serif;
+            background: #87CEEB;
+            user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            touch-action: none;
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Glassmorphic game cards */
+        .game-glass {
+            background: rgba(255, 252, 245, 0.92);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 2.5px solid rgba(255, 255, 255, 0.95);
+            box-shadow: 0 10px 30px rgba(35, 50, 75, 0.18);
+        }
+
+        /* Tactile 3D push buttons for games */
+        .game-btn {
+            transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.2s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.22);
+        }
+        .game-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.22);
+        }
+
+        /* Microphone listening pulse rings */
+        @keyframes micPulse {
+            0% { transform: scale(1); opacity: 0.75; }
+            70% { transform: scale(1.48); opacity: 0; }
+            100% { transform: scale(1.48); opacity: 0; }
+        }
+        .mic-listening-ring {
+            position: absolute;
+            inset: -6px;
+            border-radius: 9999px;
+            border: 4px solid #ef4444;
+            animation: micPulse 1.3s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+            pointer-events: none;
+        }
+
+        /* Pop-in animation for modals & feedback */
+        @keyframes popIn {
+            0% { transform: scale(0.88) translateY(10px); opacity: 0; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* Command pill highlight flash */
+        @keyframes cmdFlash {
+            0% { transform: scale(1); background-color: #10b981; color: white; border-color: #059669; }
+            50% { transform: scale(1.12); background-color: #059669; color: white; border-color: #047857; }
+            100% { transform: scale(1); }
+        }
+        .cmd-active {
+            animation: cmdFlash 0.55s ease;
+        }
+
+        /* Custom scrollbar for mission list */
+        .nice-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .nice-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.55);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D Three.js Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- =========================================================
+         TOP HUD BAR (Mission Info, Score, Controls, 2D Mini-Map)
+         ========================================================= -->
+    <div id="hud-top" class="fixed top-0 left-0 right-0 z-20 p-2 sm:p-3 flex items-start justify-between gap-2 pointer-events-none">
+        <!-- Left HUD: Mission & Current Location -->
+        <div class="flex flex-col gap-2 pointer-events-auto max-w-[60vw] sm:max-w-md">
+            <div class="game-glass rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 flex flex-wrap items-center gap-2 sm:gap-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl sm:text-2xl">🎯</span>
+                    <div>
+                        <div class="text-[11px] sm:text-xs font-bold text-amber-700 uppercase tracking-wider leading-tight">
+                            Mission <span id="hud-mission-num">1</span>
+                        </div>
+                        <div id="hud-target-name" class="text-sm sm:text-lg font-black text-slate-800 leading-tight">
+                            Go to the School
+                        </div>
+                    </div>
+                </div>
+                <div class="h-7 w-[2px] bg-slate-200 hidden sm:block"></div>
+                <div class="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+                    <span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-xl border border-amber-300">
+                        ⭐ <span id="hud-score">0</span>
+                    </span>
+                    <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-xl border border-emerald-300" title="已完成路人對話">
+                        💬 <span id="hud-npc-count">0/3</span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Street Name & Compass Badge -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <div class="game-glass rounded-xl px-3 py-1 text-xs sm:text-sm font-extrabold text-slate-700 flex items-center gap-1.5">
+                    <span>📍</span>
+                    <span id="hud-current-street">Cat Street</span>
+                    <span class="text-slate-300">|</span>
+                    <span class="text-sky-700">🧭 面向 <span id="hud-facing">東 (East)</span></span>
+                </div>
+                <button id="btn-open-menu" class="game-btn bg-white hover:bg-amber-50 text-slate-700 border-2 border-amber-300 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-extrabold cursor-pointer">
+                    🗺️ 選關
+                </button>
+                <button id="btn-toggle-cam" class="game-btn bg-sky-500 hover:bg-sky-600 text-white rounded-xl px-2.5 py-1 text-xs sm:text-sm font-extrabold cursor-pointer">
+                    🎥 俯瞰地圖
+                </button>
+                <button id="btn-toggle-speed" class="game-btn bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl px-2.5 py-1 text-xs sm:text-sm font-extrabold cursor-pointer" title="切換語音朗讀速度">
+                    🔊 語速: 正常
+                </button>
+            </div>
+        </div>
+
+        <!-- Right HUD: Interactive 2D Street Mini-Map -->
+        <div class="pointer-events-auto flex flex-col items-end gap-1.5">
+            <div id="minimap-wrapper" class="game-glass rounded-2xl p-1.5 sm:p-2 transition-all duration-300">
+                <div class="flex items-center justify-between px-1 pb-1">
+                    <span class="text-[11px] sm:text-xs font-black text-slate-700">🗺️ 街道小地圖</span>
+                    <button id="btn-toggle-minimap" class="text-[11px] font-bold text-sky-600 hover:text-sky-800 px-1.5 py-0.5 rounded-lg bg-sky-50 cursor-pointer">
+                        放大
+                    </button>
+                </div>
+                <canvas id="minimap-canvas" class="rounded-xl block bg-[#f3ebd8] border border-amber-200 cursor-pointer" width="240" height="170"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         TOAST MESSAGE BANNER (Replaces alert(), non-blocking)
+         ========================================================= -->
+    <div id="toast-banner" class="fixed top-28 sm:top-24 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-all duration-300">
+        <div id="toast-inner" class="px-5 py-2.5 rounded-2xl font-extrabold text-sm sm:text-base shadow-xl border-2 text-center max-w-[90vw]">
+            Toast message
+        </div>
+    </div>
+
+    <!-- =========================================================
+         NPC CONVERSATION PANEL (Shows when talking to a passerby)
+         ========================================================= -->
+    <div id="dialogue-panel" class="fixed left-1/2 -translate-x-1/2 bottom-36 sm:bottom-36 z-30 w-[94vw] max-w-xl hidden">
+        <div class="game-glass rounded-3xl p-4 sm:p-5 border-4 border-amber-300 animate-pop">
+            <!-- Header: NPC identity & task type -->
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div class="flex items-center gap-2.5">
+                    <div id="dlg-avatar" class="w-11 h-11 rounded-2xl bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-2xl shadow-sm">
+                        🧑
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span id="dlg-npc-name" class="font-black text-slate-800 text-base sm:text-lg">Tom</span>
+                            <span id="dlg-badge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">路人提問</span>
+                        </div>
+                        <div id="dlg-instruction" class="text-xs font-bold text-slate-500">請用語音完整回答路人的問題！</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-replay-npc" class="game-btn bg-amber-400 hover:bg-amber-500 text-amber-950 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black cursor-pointer">
+                        🔊 重聽
+                    </button>
+                    <button id="btn-hint-dlg" class="game-btn bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-300 rounded-xl px-2.5 py-1.5 text-xs sm:text-sm font-black cursor-pointer">
+                        💡 提示
+                    </button>
+                    <button id="btn-close-dlg" class="game-btn bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl px-2.5 py-1.5 text-xs sm:text-sm font-black cursor-pointer" title="暫時離開對話">
+                        ✕
+                    </button>
+                </div>
+            </div>
+
+            <!-- NPC Speech Bubble -->
+            <div id="dlg-npc-bubble" class="bg-sky-50 border-2 border-sky-200 rounded-2xl px-4 py-2.5 mb-3">
+                <div id="dlg-npc-text" class="text-base sm:text-xl font-black text-sky-900">
+                    "Hi Lily! Where are you going?"
+                </div>
+                <div id="dlg-npc-zh" class="text-xs font-bold text-sky-700/80 mt-0.5">
+                    （嗨 Lily！你要去哪裡？）
+                </div>
+            </div>
+
+            <!-- Required Sentence Pattern Guide -->
+            <div class="bg-amber-50 border-2 border-dashed border-amber-400 rounded-2xl px-4 py-2.5">
+                <div class="text-[11px] sm:text-xs font-extrabold text-amber-800 uppercase tracking-wide mb-1">
+                    🎤 請說出完整句型 (Speak this pattern):
+                </div>
+                <div id="dlg-pattern-text" class="text-base sm:text-xl font-black text-slate-800 tracking-wide">
+                    I'm going to the <span class="text-rose-600 underline decoration-wavy">________</span>.
+                </div>
+                <div id="dlg-hint-box" class="hidden mt-2 pt-2 border-t border-amber-200 text-xs sm:text-sm font-extrabold text-purple-700">
+                    💡 參考答案：<span id="dlg-hint-answer"></span>
+                </div>
+            </div>
+
+            <!-- Feedback bar inside dialogue -->
+            <div id="dlg-feedback" class="hidden mt-2.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold"></div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         BOTTOM VOICE CONTROL DOCK
+         ========================================================= -->
+    <div id="hud-bottom" class="fixed bottom-0 left-0 right-0 z-20 p-2 sm:p-3 flex flex-col items-center pointer-events-none">
+        <!-- Live Voice Transcript Pill -->
+        <div id="transcript-bar" class="mb-2 pointer-events-auto game-glass rounded-full px-4 py-1.5 flex items-center gap-2 max-w-[92vw]">
+            <span id="transcript-icon" class="text-base">🎙️</span>
+            <span id="transcript-text" class="text-xs sm:text-sm font-extrabold text-slate-700 truncate">
+                已開啟持續聆聽！偵測到正確英文會立刻執行動作，不需再按麥克風
+            </span>
+        </div>
+
+        <!-- Main Dock Card -->
+        <div class="game-glass rounded-3xl px-3 py-2.5 sm:px-5 sm:py-3 flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 pointer-events-auto max-w-[96vw]">
+            <!-- Left: Voice Movement Command Visual Guide (Voice-Only!) -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <div class="text-[11px] font-black text-slate-500 hidden md:block mr-1 leading-tight">
+                    語音移動<br>指令
+                </div>
+                <div id="pill-left" class="px-2.5 py-1.5 rounded-xl bg-slate-100 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-black flex items-center gap-1">
+                    <span>↰</span> Turn left.
+                </div>
+                <div id="pill-straight" class="px-2.5 py-1.5 rounded-xl bg-slate-100 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-black flex items-center gap-1">
+                    <span>↑</span> Go straight.
+                </div>
+                <div id="pill-right" class="px-2.5 py-1.5 rounded-xl bg-slate-100 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-black flex items-center gap-1">
+                    <span>↱</span> Turn right.
+                </div>
+            </div>
+
+            <!-- Center: Giant Microphone Button -->
+            <div class="relative flex items-center gap-2">
+                <button id="btn-mic" class="game-btn relative w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-600 text-white flex flex-col items-center justify-center cursor-pointer border-4 border-white shadow-lg">
+                    <span id="mic-ring" class="mic-listening-ring hidden"></span>
+                    <span class="text-2xl sm:text-3xl leading-none">🎤</span>
+                    <span id="mic-label" class="text-[10px] font-black mt-0.5">說話</span>
+                </button>
+            </div>
+
+            <!-- Right: Auto-Listen Toggle, Talk to Nearby NPC, & Mic Fallback -->
+            <div class="flex items-center gap-2">
+                <button id="btn-auto-listen" class="game-btn bg-emerald-100 text-emerald-800 border-2 border-emerald-400 rounded-2xl px-3 py-2 text-xs font-extrabold cursor-pointer flex items-center gap-1.5" title="開啟後會自動持續聆聽語音">
+                    <span id="auto-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>持續聆聽</span>
+                </button>
+
+                <button id="btn-talk-npc" class="hidden game-btn bg-gradient-to-b from-amber-400 to-amber-500 text-amber-950 border-2 border-white rounded-2xl px-3 py-2 text-xs sm:text-sm font-black cursor-pointer animate-bounce">
+                    💬 問路人
+                </button>
+
+                <button id="btn-toggle-fallback" class="game-btn bg-slate-100 hover:bg-slate-200 text-slate-600 border-2 border-slate-200 rounded-2xl p-2 text-sm cursor-pointer" title="若裝置無麥克風，可開啟備用英文文字輸入">
+                    ⌨️
+                </button>
+            </div>
+        </div>
+
+        <!-- Optional Mic Fallback Text Box (Hidden by default; still validates exact English!) -->
+        <div id="fallback-box" class="hidden mt-2 pointer-events-auto game-glass rounded-2xl p-2 flex items-center gap-2 w-[92vw] max-w-md animate-pop">
+            <input id="fallback-input" type="text" placeholder="備用輸入完整英文 (如: Go straight. / I'm going to the school.)" class="flex-1 bg-white border-2 border-slate-200 focus:border-sky-400 outline-none rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-800" autocomplete="off">
+            <button id="btn-fallback-send" class="game-btn bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-black cursor-pointer">
+                送出
+            </button>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         START / MISSION SELECT MODAL
+         ========================================================= -->
+    <div id="menu-modal" class="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-3">
+        <div class="game-glass rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto nice-scroll p-5 sm:p-7 animate-pop border-4 border-white">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 bg-amber-100 text-amber-800 font-black text-xs px-3 py-1 rounded-full border border-amber-300 mb-2">
+                        🗣️ 3D 英文語音互動地圖遊戲
+                    </div>
+                    <h1 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight">
+                        Lily's 3D Town 問路大冒險
+                    </h1>
+                    <p class="text-xs sm:text-sm font-bold text-slate-500 mt-1">
+                        全程使用英文語音控制 Lily 前進、轉彎，並在沿途跟路人問路與回答問題！
+                    </p>
+                </div>
+                <button id="btn-close-menu" class="hidden game-btn bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl px-3 py-1.5 font-black cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Rules & Target Sentence Patterns -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+                <div class="bg-sky-50 border-2 border-sky-200 rounded-2xl p-3.5">
+                    <div class="font-black text-sky-900 text-sm mb-1.5">🚶‍♀️ 語音移動指令 (Movement)</div>
+                    <ul class="text-xs sm:text-sm font-bold text-sky-800 space-y-1">
+                        <li>• <span class="bg-white px-2 py-0.5 rounded-lg border border-sky-200">Go straight.</span> (直走)</li>
+                        <li>• <span class="bg-white px-2 py-0.5 rounded-lg border border-sky-200">Turn right.</span> (右轉)</li>
+                        <li>• <span class="bg-white px-2 py-0.5 rounded-lg border border-sky-200">Turn left.</span> (左轉)</li>
+                    </ul>
+                </div>
+                <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-3.5">
+                    <div class="font-black text-amber-900 text-sm mb-1.5">💬 問路與回答句型 (Dialogues)</div>
+                    <ul class="text-xs sm:text-sm font-bold text-amber-900 space-y-1">
+                        <li>• Where are you going?<br><span class="text-rose-600">→ I'm going to the ______.</span></li>
+                        <li>• Where's the ______?<br><span class="text-emerald-700">→ It's on ______ Street / Road.</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Speech Recognition Status Notice -->
+            <div id="mic-support-banner" class="mb-4 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold flex items-center gap-2 bg-sky-50 border-2 border-sky-200 text-sky-800">
+                <span>🎤</span>
+                <span>正在檢查瀏覽器語音功能與麥克風權限...</span>
+            </div>
+
+            <!-- Story Mode Missions (5 curated progressive routes) -->
+            <div class="mb-5">
+                <h2 class="text-sm sm:text-base font-black text-slate-700 mb-2.5 flex items-center gap-1.5">
+                    <span>🌟</span> 推薦闖關任務 (首關從家出發，續關從上一站終點出發)
+                </h2>
+                <div id="story-mission-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+            </div>
+
+            <!-- Free Exploration: Pick any of the 13 buildings -->
+            <div>
+                <h2 class="text-sm sm:text-base font-black text-slate-700 mb-2.5 flex items-center gap-1.5">
+                    <span>🏘️</span> 自由選擇目的地 (全地圖 13 個地點)
+                </h2>
+                <div id="free-place-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MISSION COMPLETE VICTORY MODAL
+         ========================================================= -->
+    <div id="victory-modal" class="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="game-glass rounded-3xl w-full max-w-md p-6 text-center animate-pop border-4 border-amber-300">
+            <div class="text-6xl mb-2">🎉</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-slate-800">Mission Complete!</h2>
+            <p id="victory-subtitle" class="text-sm sm:text-base font-bold text-emerald-700 mt-1 mb-4">
+                Lily 成功到達 School 了！
+            </p>
+            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 mb-5 grid grid-cols-2 gap-3">
+                <div>
+                    <div class="text-xs font-bold text-slate-500">完成路人對話</div>
+                    <div id="victory-npcs" class="text-xl font-black text-amber-700">3 / 3</div>
+                </div>
+                <div>
+                    <div class="text-xs font-bold text-slate-500">累計積分</div>
+                    <div id="victory-score" class="text-xl font-black text-emerald-700">⭐ 350</div>
+                </div>
+            </div>
+            <div class="flex gap-3 justify-center">
+                <button id="btn-victory-menu" class="game-btn bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl px-4 py-2.5 font-black text-sm cursor-pointer">
+                    🗺️ 選其他地點
+                </button>
+                <button id="btn-victory-next" class="game-btn bg-gradient-to-b from-emerald-400 to-emerald-600 text-white rounded-2xl px-5 py-2.5 font-black text-sm cursor-pointer">
+                    下一關 ➡️
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         GAME ENGINE & 3D TOWN SCRIPT
+         ========================================================= -->
+    <script>
+        /* =====================================================================
+           1. MAP DATA, STREETS, BUILDINGS & ROAD GRAPH
+           Matches the textbook map layout faithfully:
+           Grid coordinates (c, r), each grid unit = 8 world units.
+           World X = (c - 4) * 8, World Z = (r - 3) * 8
+           Horizontal Roads:
+             r = 0: Cat Street   (c = 1..4)
+             r = 2: Sunny Road   (c = 1..7)
+             r = 4: Happy Road   (c = 1..7)
+             r = 6: Blue Road    (c = 1..7)
+           Vertical Roads:
+             c = 2: Red Street   (r = 0..6)
+             c = 4: Yellow Road  (r = 0..6)
+             c = 6: White Street (r = 2..6, visually extends north to r = 0)
+           ===================================================================== */
+        const UNIT = 8;
+        const gridToWorld = (c, r) => ({ x: (c - 4) * UNIT, z: (r - 3) * UNIT });
+
+        // Direction vectors: 0=North(-Z), 1=East(+X), 2=South(+Z), 3=West(-X)
+        const DIRS = [
+            { name: '北 (North)', dc: 0, dr: -1, yaw: Math.PI },
+            { name: '東 (East)',  dc: 1, dr: 0,  yaw: Math.PI / 2 },
+            { name: '南 (South)', dc: 0, dr: 1,  yaw: 0 },
+            { name: '西 (West)',  dc: -1, dr: 0, yaw: -Math.PI / 2 }
+        ];
+
+        // All 14 locations on the map (Lily's Home + 13 destinations)
+        const PLACES = [
+            {
+                id: 'home', name: "Lily's Home", zh: 'Lily的家', icon: '🏡',
+                primaryStreet: 'Cat Street', acceptedStreets: ['cat street', 'red street'],
+                spokenAliases: ["lily's home", "lilys home", "home", "lily home"],
+                doorNodes: [[1, 0]], bx: 1, bz: -1, isStartOnly: true
+            },
+            {
+                id: 'library', name: 'City Library', zh: '市立圖書館', icon: '📚',
+                primaryStreet: 'Cat Street', acceptedStreets: ['cat street'],
+                spokenAliases: ['city library', 'library'],
+                doorNodes: [[3, 0]], bx: 3, bz: -1
+            },
+            {
+                id: 'supermarket', name: 'Happy Supermarket', zh: '快樂超市', icon: '🛒',
+                primaryStreet: 'Sunny Road', acceptedStreets: ['sunny road', 'red street'],
+                spokenAliases: ['happy supermarket', 'supermarket'],
+                doorNodes: [[1, 2]], bx: 1, bz: 1
+            },
+            {
+                id: 'post_office', name: 'Post Office', zh: '郵局', icon: '📮',
+                primaryStreet: 'Sunny Road', acceptedStreets: ['sunny road', 'yellow road'],
+                spokenAliases: ['post office', 'postoffice'],
+                doorNodes: [[5, 2]], bx: 4.85, bz: 1
+            },
+            {
+                id: 'mrt', name: 'MRT Station', zh: '捷運站', icon: '🚇',
+                primaryStreet: 'Sunny Road', acceptedStreets: ['sunny road', 'white street'],
+                spokenAliases: ['mrt station', 'm r t station', 'mrt', 'station'],
+                doorNodes: [[7, 2]], bx: 7, bz: 1
+            },
+            {
+                id: 'convenience_store', name: 'Convenience Store', zh: '便利商店', icon: '🏪',
+                primaryStreet: 'Happy Road', acceptedStreets: ['happy road', 'red street'],
+                spokenAliases: ['convenience store', '24h store', '24 hour store'],
+                doorNodes: [[1, 4]], bx: 1, bz: 3
+            },
+            {
+                id: 'park', name: 'Park', zh: '公園', icon: '🌳',
+                primaryStreet: 'Yellow Road', acceptedStreets: ['yellow road', 'happy road', 'sunny road', 'red street'],
+                spokenAliases: ['park'],
+                doorNodes: [[3, 4], [3, 2]], bx: 3, bz: 3
+            },
+            {
+                id: 'museum', name: 'Museum', zh: '博物館', icon: '🏛️',
+                primaryStreet: 'Yellow Road', acceptedStreets: ['yellow road', 'happy road', 'sunny road'],
+                spokenAliases: ['museum'],
+                doorNodes: [[5, 4], [5, 2]], bx: 4.9, bz: 3
+            },
+            {
+                id: 'police_station', name: 'Police Station', zh: '警察局', icon: '🚓',
+                primaryStreet: 'Sunny Road', acceptedStreets: ['sunny road', 'happy road', 'white street'],
+                spokenAliases: ['police station'],
+                doorNodes: [[7, 4], [7, 2]], bx: 7, bz: 3
+            },
+            {
+                id: 'hospital', name: 'Hospital', zh: '醫院', icon: '🏥',
+                primaryStreet: 'Blue Road', acceptedStreets: ['blue road', 'red street'],
+                spokenAliases: ['hospital'],
+                doorNodes: [[1, 6]], bx: 1, bz: 5
+            },
+            {
+                id: 'bookstore', name: 'Bookstore', zh: '書店', icon: '📖',
+                primaryStreet: 'Blue Road', acceptedStreets: ['blue road'],
+                spokenAliases: ['bookstore', 'book store'],
+                doorNodes: [[3, 6]], bx: 3, bz: 5
+            },
+            {
+                id: 'fire_station', name: 'Fire Station', zh: '消防局', icon: '🚒',
+                primaryStreet: 'Blue Road', acceptedStreets: ['blue road'],
+                spokenAliases: ['fire station'],
+                doorNodes: [[1, 6]], bx: 1, bz: 7
+            },
+            {
+                id: 'bank', name: 'Bank', zh: '銀行', icon: '🏦',
+                primaryStreet: 'Blue Road', acceptedStreets: ['blue road', 'yellow road'],
+                spokenAliases: ['bank'],
+                doorNodes: [[3, 6]], bx: 3, bz: 7
+            },
+            {
+                id: 'school', name: 'School', zh: '學校', icon: '🏫',
+                primaryStreet: 'White Street', acceptedStreets: ['white street', 'blue road', 'happy road'],
+                spokenAliases: ['school'],
+                doorNodes: [[7, 6], [7, 4]], bx: 7, bz: 5
+            }
+        ];
+
+        // 5 Curated Story Missions (Mission 1 follows the exact dashed path on the textbook map!)
+        const STORY_MISSIONS = [
+            { num: 1, targetId: 'school', title: '上學去！(教材經典路線)', diff: '★★★' },
+            { num: 2, targetId: 'post_office', title: '寄信去郵局', diff: '★☆☆' },
+            { num: 3, targetId: 'hospital', title: '前往醫院探病', diff: '★★☆' },
+            { num: 4, targetId: 'mrt', title: '搭捷運去旅行', diff: '★★☆' },
+            { num: 5, targetId: 'bank', title: '去銀行存零用錢', diff: '★★★' }
+        ];
+
+        const getPlaceById = (id) => PLACES.find(p => p.id === id);
+
+        // Build walkable road nodes & adjacency list
+        const ROAD_NODES = new Set();
+        const nodeKey = (c, r) => `${c},${r}`;
+
+        // Horizontal roads
+        for (let c = 1; c <= 4; c++) ROAD_NODES.add(nodeKey(c, 0)); // Cat Street
+        for (let c = 1; c <= 7; c++) ROAD_NODES.add(nodeKey(c, 2)); // Sunny Road
+        for (let c = 1; c <= 7; c++) ROAD_NODES.add(nodeKey(c, 4)); // Happy Road
+        for (let c = 1; c <= 7; c++) ROAD_NODES.add(nodeKey(c, 6)); // Blue Road
+
+        function isValidNode(c, r) {
+            return ROAD_NODES.has(nodeKey(c, r));
+        }
+
+        // Return neighbors reachable by a single graph edge
+        function getNeighbors(c, r) {
+            const res = [];
+            // East / West (step 1 along horizontal road)
+            if (isValidNode(c + 1, r)) res.push([c + 1, r]);
+            if (isValidNode(c - 1, r)) res.push([c - 1, r]);
+            // North / South (step 2 along vertical streets: c = 2, 4, 6)
+            if (c === 2 || c === 4 || c === 6) {
+                if (isValidNode(c, r - 2)) res.push([c, r - 2]);
+                if (isValidNode(c, r + 2)) res.push([c, r + 2]);
+            }
+            return res;
+        }
+
+        // Determine human-readable street name at (c, r) given facing direction
+        function getStreetNameAt(c, r, dir) {
+            const horizontalName = r === 0 ? 'Cat Street' : r === 2 ? 'Sunny Road' : r === 4 ? 'Happy Road' : 'Blue Road';
+            const verticalName = c === 2 ? 'Red Street' : c === 4 ? 'Yellow Road' : c === 6 ? 'White Street' : null;
+            if (!verticalName) return horizontalName;
+            if (dir === 0 || dir === 2) return `${verticalName} & ${horizontalName}`;
+            return `${horizontalName} & ${verticalName}`;
+        }
+
+        // Shortest path BFS from start node to any goal node
+        function findShortestPath(start, goalNodes) {
+            const goalSet = new Set(goalNodes.map(([c, r]) => nodeKey(c, r)));
+            const queue = [[start]];
+            const visited = new Set([nodeKey(start[0], start[1])]);
+            while (queue.length > 0) {
+                const path = queue.shift();
+                const [c, r] = path[path.length - 1];
+                if (goalSet.has(nodeKey(c, r))) return path;
+                for (const next of getNeighbors(c, r)) {
+                    const k = nodeKey(next[0], next[1]);
+                    if (!visited.has(k)) {
+                        visited.add(k);
+                        queue.push([...path, next]);
+                    }
+                }
+            }
+            return [start];
+        }
+
+        /* =====================================================================
+           2. AUDIO ENGINE (Tone.js Sound Effects + SpeechSynthesis TTS)
+           ===================================================================== */
+        const AudioEngine = {
+            synth: null,
+            ttsRate: 0.92,
+            enVoice: null,
+
+            init() {
+                try {
+                    if (window.Tone && !this.synth) {
+                        this.synth = new Tone.PolySynth(Tone.Synth, {
+                            oscillator: { type: 'triangle' },
+                            envelope: { attack: 0.015, decay: 0.12, sustain: 0.1, release: 0.3 }
+                        }).toDestination();
+                        this.synth.volume.value = -8;
+                    }
+                } catch (e) {
+                    console.warn('Tone.js init skipped:', e);
+                }
+                this.loadVoices();
+                if (window.speechSynthesis) {
+                    window.speechSynthesis.onvoiceschanged = () => this.loadVoices();
+                }
+            },
+
+            loadVoices() {
+                if (!window.speechSynthesis) return;
+                const voices = window.speechSynthesis.getVoices();
+                this.enVoice =
+                    voices.find(v => v.lang === 'en-US' && /Google|Samantha|Aria|Jenny|Natural/i.test(v.name)) ||
+                    voices.find(v => v.lang === 'en-US') ||
+                    voices.find(v => v.lang.startsWith('en'));
+            },
+
+            ensureTone() {
+                try {
+                    if (window.Tone && Tone.context.state !== 'running') {
+                        Tone.start();
+                    }
+                } catch (e) {}
+            },
+
+            playSFX(type) {
+                this.ensureTone();
+                if (!this.synth) return;
+                try {
+                    const now = Tone.now();
+                    if (type === 'mic_on') {
+                        this.synth.triggerAttackRelease('G5', '16n', now);
+                    } else if (type === 'turn') {
+                        this.synth.triggerAttackRelease('C5', '32n', now);
+                        this.synth.triggerAttackRelease('E5', '32n', now + 0.06);
+                    } else if (type === 'step') {
+                        this.synth.triggerAttackRelease('D4', '32n', now);
+                    } else if (type === 'correct') {
+                        this.synth.triggerAttackRelease('C5', '16n', now);
+                        this.synth.triggerAttackRelease('E5', '16n', now + 0.09);
+                        this.synth.triggerAttackRelease('G5', '8n', now + 0.18);
+                    } else if (type === 'wrong') {
+                        this.synth.triggerAttackRelease('E3', '16n', now);
+                        this.synth.triggerAttackRelease('C3', '8n', now + 0.12);
+                    } else if (type === 'npc') {
+                        this.synth.triggerAttackRelease('A4', '16n', now);
+                        this.synth.triggerAttackRelease('D5', '16n', now + 0.08);
+                    } else if (type === 'victory') {
+                        const notes = ['C5', 'E5', 'G5', 'C6'];
+                        notes.forEach((n, i) => this.synth.triggerAttackRelease(n, '8n', now + i * 0.11));
+                    }
+                } catch (e) {}
+            },
+
+            speak(text, onEnd) {
+                if (!window.speechSynthesis) {
+                    VoiceEngine.resumeAfterTTS();
+                    if (onEnd) onEnd();
+                    return;
+                }
+                try {
+                    // Pause microphone while TTS speaks so it doesn't hear itself
+                    VoiceEngine.pauseForTTS();
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance(text);
+                    utter.lang = 'en-US';
+                    utter.rate = this.ttsRate;
+                    utter.pitch = 1.05;
+                    if (this.enVoice) utter.voice = this.enVoice;
+
+                    let finished = false;
+                    const done = () => {
+                        if (finished) return;
+                        finished = true;
+                        VoiceEngine.resumeAfterTTS();
+                        if (onEnd) onEnd();
+                    };
+
+                    utter.onend = done;
+                    utter.onerror = done;
+                    // Safety timeout in case speechSynthesis onend doesn't fire in some browsers
+                    setTimeout(done, Math.max(2500, text.length * 100));
+                    window.speechSynthesis.speak(utter);
+                } catch (e) {
+                    VoiceEngine.resumeAfterTTS();
+                    if (onEnd) onEnd();
+                }
+            }
+        };
+
+        /* =====================================================================
+           3. VOICE RECOGNITION ENGINE (Web Speech API + Immediate Mic Request)
+           ===================================================================== */
+        const VoiceEngine = {
+            recognition: null,
+            supported: false,
+            isListening: false,
+            autoListen: true, // Continuous listening enabled by default
+            pausedByTTS: false,
+            micPermission: 'prompt',
+            sessionMatched: false,
+            restartTimer: null,
+            watchdogTimer: null,
+
+            updateSupportBanner(status, message, showRetryBtn = false) {
+                const banner = document.getElementById('mic-support-banner');
+                if (!banner) return;
+                const styles = {
+                    info: 'bg-sky-50 border-sky-200 text-sky-800',
+                    ok: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+                    warn: 'bg-amber-50 border-amber-300 text-amber-900',
+                    error: 'bg-rose-50 border-rose-300 text-rose-800'
+                };
+                banner.className = `mb-4 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 border-2 ${styles[status] || styles.info}`;
+                banner.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span>${status === 'ok' ? '✅' : status === 'error' ? '⚠️' : '🎤'}</span>
+                        <span>${message}</span>
+                    </div>
+                    ${showRetryBtn ? '<button id="btn-retry-mic-perm" class="game-btn bg-amber-400 hover:bg-amber-500 text-amber-950 rounded-xl px-3 py-1 text-xs font-black cursor-pointer">🔄 重新請求權限</button>' : ''}
+                `;
+                const retryBtn = document.getElementById('btn-retry-mic-perm');
+                if (retryBtn) {
+                    retryBtn.onclick = () => this.requestPermission();
+                }
+            },
+
+            async requestPermission() {
+                if (!this.supported) return;
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    this.updateSupportBanner('ok', '瀏覽器支援英文語音辨識（已預設開啟持續聆聽），開始關卡後請允許麥克風權限。');
+                    return;
+                }
+                this.updateSupportBanner('info', '正在詢問麥克風權限，請在瀏覽器上方點擊「允許 (Allow)」...');
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    // Immediately release test track so Web Speech API can use the mic smoothly
+                    stream.getTracks().forEach(track => track.stop());
+                    this.micPermission = 'granted';
+                    this.updateSupportBanner('ok', '麥克風權限已開啟！已預設「持續聆聽」，說出正確英文會立刻動作，不需再按麥克風。');
+                } catch (err) {
+                    this.micPermission = 'denied';
+                    this.updateSupportBanner(
+                        'warn',
+                        '尚未取得麥克風權限，請允許麥克風以使用語音遊玩（或點右下角 ⌨️ 使用備用英文輸入）。',
+                        true
+                    );
+                }
+            },
+
+            scheduleRestart(delay = 200) {
+                clearTimeout(this.restartTimer);
+                if (!this.supported || !this.autoListen || this.pausedByTTS || !GameState.started) return;
+                this.restartTimer = setTimeout(() => {
+                    if (this.autoListen && !this.pausedByTTS && !this.isListening && GameState.started) {
+                        this.start(true);
+                    }
+                }, delay);
+            },
+
+            startWatchdog() {
+                if (this.watchdogTimer) clearInterval(this.watchdogTimer);
+                // Periodically ensure listening stays active when autoListen is enabled
+                this.watchdogTimer = setInterval(() => {
+                    if (this.supported && this.autoListen && GameState.started && !this.pausedByTTS && !this.isListening) {
+                        this.start(true);
+                    }
+                }, 1400);
+            },
+
+            init() {
+                const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SR) {
+                    this.supported = false;
+                    this.autoListen = false;
+                    updateAutoListenUI();
+                    this.updateSupportBanner('error', '此瀏覽器不支援 Web Speech 語音辨識，建議使用 Chrome 或 Edge；也可點擊右下角 ⌨️ 使用備用英文輸入。');
+                    return;
+                }
+
+                this.supported = true;
+                this.recognition = new SR();
+                this.recognition.lang = 'en-US';
+                this.recognition.continuous = false;
+                this.recognition.interimResults = true;
+                this.recognition.maxAlternatives = 5;
+
+                this.recognition.onstart = () => {
+                    this.isListening = true;
+                    this.sessionMatched = false;
+                    updateMicUI();
+                    setTranscript('🎧 聆聽中... 請直接說英文！', '🔴');
+                };
+
+                this.recognition.onresult = (event) => {
+                    // Prevent double-triggering once this utterance has already been executed
+                    if (this.sessionMatched) return;
+
+                    let interimDisplay = '';
+                    const interimCandidates = [];
+                    const finals = [];
+
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const res = event.results[i];
+                        if (res.isFinal) {
+                            for (let a = 0; a < res.length; a++) {
+                                const txt = res[a].transcript.trim();
+                                if (txt) finals.push(txt);
+                            }
+                        } else {
+                            interimDisplay += res[0].transcript;
+                            for (let a = 0; a < res.length; a++) {
+                                const txt = res[a].transcript.trim();
+                                if (txt) interimCandidates.push(txt);
+                            }
+                        }
+                    }
+
+                    if (interimDisplay.trim()) {
+                        setTranscript(`🗣️ "${interimDisplay.trim()}" ...`, '🟡');
+                        if (!interimCandidates.includes(interimDisplay.trim())) {
+                            interimCandidates.unshift(interimDisplay.trim());
+                        }
+                        // Trigger action IMMEDIATELY on interim speech if it matches a correct command/answer
+                        if (handleInstantSpeechMatch(interimCandidates)) {
+                            this.sessionMatched = true;
+                            try { this.recognition.abort(); } catch (e) {}
+                            return;
+                        }
+                    }
+
+                    if (finals.length > 0 && !this.sessionMatched) {
+                        this.sessionMatched = true;
+                        handleSpokenInput(finals);
+                    }
+                };
+
+                this.recognition.onerror = (event) => {
+                    this.isListening = false;
+                    updateMicUI();
+                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                        this.autoListen = false;
+                        updateAutoListenUI();
+                        setTranscript('⚠️ 請允許麥克風權限，或點擊 ⌨️ 備用輸入。', '⚠️');
+                        showToast('未取得麥克風權限，請在網址列允許麥克風！', 'error');
+                    } else if (event.error === 'no-speech') {
+                        setTranscript(
+                            this.autoListen ? '🎧 持續聆聽中... 請直接說出英文指令或句型！' : '沒有聽到聲音，請再點擊麥克風說一次。',
+                            this.autoListen ? '🔴' : '🎙️'
+                        );
+                    }
+                };
+
+                this.recognition.onend = () => {
+                    this.isListening = false;
+                    updateMicUI();
+                    if (this.autoListen && !this.pausedByTTS && GameState.started) {
+                        this.scheduleRestart(this.sessionMatched ? 140 : 240);
+                    }
+                };
+
+                this.startWatchdog();
+            },
+
+            start(silent = false) {
+                if (!this.supported) {
+                    showToast('此瀏覽器不支援語音辨識，請使用 ⌨️ 備用英文輸入。', 'warn');
+                    document.getElementById('fallback-box').classList.remove('hidden');
+                    return;
+                }
+                if (this.isListening) return;
+                clearTimeout(this.restartTimer);
+                try {
+                    if (!silent) AudioEngine.playSFX('mic_on');
+                    this.sessionMatched = false;
+                    this.recognition.start();
+                } catch (e) {
+                    // Retry shortly if browser is still closing the previous recognition session
+                    if (this.autoListen && !this.pausedByTTS && GameState.started) {
+                        this.scheduleRestart(320);
+                    }
+                }
+            },
+
+            stop() {
+                clearTimeout(this.restartTimer);
+                if (!this.supported || !this.isListening) return;
+                try {
+                    this.recognition.stop();
+                } catch (e) {}
+            },
+
+            toggle() {
+                if (this.isListening) {
+                    this.stop();
+                } else {
+                    if (window.speechSynthesis) window.speechSynthesis.cancel();
+                    this.pausedByTTS = false;
+                    this.start(false);
+                }
+            },
+
+            pauseForTTS() {
+                clearTimeout(this.restartTimer);
+                this.pausedByTTS = true;
+                if (this.isListening) {
+                    try { this.recognition.abort(); } catch (e) {}
+                    this.isListening = false;
+                    updateMicUI();
+                }
+            },
+
+            resumeAfterTTS() {
+                this.pausedByTTS = false;
+                if (this.autoListen && GameState.started) {
+                    this.scheduleRestart(220);
+                }
+            }
+        };
+
+        /* =====================================================================
+           4. ENGLISH SPEECH EVALUATOR (Movement + ESL Dialogue Grammar Checks)
+           ===================================================================== */
+        const SpeechEvaluator = {
+            normalize(str) {
+                return (str || '')
+                    .toLowerCase()
+                    .replace(/['’`]/g, "'")
+                    .replace(/[^a-z0-9'\s]/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+            },
+
+            // Detect Go straight / Turn left / Turn right
+            parseMovement(candidates) {
+                for (const raw of candidates) {
+                    const s = this.normalize(raw);
+                    if (/\b(go|walk|move)\s+(straight|strait|street|stright|ahead|forward)\b/.test(s) || /^go straight/.test(s)) {
+                        return { cmd: 'straight', raw };
+                    }
+                    if (/\bturn\s+(right|write|ride|light)\b/.test(s) && !/\bleft\b/.test(s)) {
+                        // Exclude "light" unless clearly intended; prefer right/write
+                        if (/\b(right|write|ride)\b/.test(s)) return { cmd: 'right', raw };
+                    }
+                    if (/\bturn\s+(left|laugh|lift|let)\b/.test(s)) {
+                        if (/\b(left|lift)\b/.test(s)) return { cmd: 'left', raw };
+                    }
+                }
+                return null;
+            },
+
+            // Helper: check if utterance mentions any alias of a place
+            matchesPlace(normStr, place) {
+                return place.spokenAliases.some(alias => {
+                    const cleanAlias = this.normalize(alias);
+                    return normStr.includes(cleanAlias);
+                });
+            },
+
+            // Helper: normalize common ASR street homophones
+            normalizeStreetText(normStr) {
+                return normStr
+                    .replace(/\bst\b/g, 'street')
+                    .replace(/\brd\b/g, 'road')
+                    .replace(/\brote\b/g, 'road')
+                    .replace(/\browed\b/g, 'road')
+                    .replace(/\bsunny's\b/g, 'sunny')
+                    .replace(/\bsonny\b/g, 'sunny')
+                    .replace(/\bread\b/g, 'red')
+                    .replace(/\bcat's\b/g, 'cat')
+                    .replace(/\bkate\b/g, 'cat')
+                    .replace(/\bblew\b/g, 'blue')
+                    .replace(/\bwhy\s+street\b/g, 'white street')
+                    .replace(/\bwide\s+street\b/g, 'white street');
+            },
+
+            // Evaluate NPC dialogue response
+            evaluateDialogue(candidates, npcTask) {
+                const place = npcTask.place;
+
+                // 1) NPC asked: "Where are you going?" -> Expect: "I'm going to the [place]."
+                if (npcTask.type === 'ask_user_dest') {
+                    let sawPattern = false;
+                    let sawPlace = false;
+                    for (const raw of candidates) {
+                        const s = this.normalize(raw);
+                        const hasPattern = /\b(i'm|i am|im|am)\s+going\s+to\b/.test(s) || /\bgoing\s+to\s+the\b/.test(s);
+                        const hasPlace = this.matchesPlace(s, place);
+                        if (hasPattern && hasPlace) {
+                            return { ok: true, raw };
+                        }
+                        if (hasPattern) sawPattern = true;
+                        if (hasPlace) sawPlace = true;
+                    }
+                    if (sawPlace && !sawPattern) {
+                        return {
+                            ok: false,
+                            hint: `地點對了！但請用完整句型回答：「I'm going to the ${place.name}.」`
+                        };
+                    }
+                    if (sawPattern && !sawPlace) {
+                        return {
+                            ok: false,
+                            hint: `句型很棒！不過這次的目的地是 ${place.name}，請說：「I'm going to the ${place.name}.」`
+                        };
+                    }
+                    return {
+                        ok: false,
+                        hint: `請試著完整說出：「I'm going to the ${place.name}.」`
+                    };
+                }
+
+                // 2) Student asks passerby: "Where's the [place]?"
+                if (npcTask.type === 'user_asks_npc') {
+                    let sawPattern = false;
+                    let sawPlace = false;
+                    for (const raw of candidates) {
+                        const s = this.normalize(raw);
+                        const hasPattern = /\b(where's|where is|wheres|where are|where)\s+(the\s+)?/.test(s) && /\bwhere/.test(s);
+                        const hasPlace = this.matchesPlace(s, place);
+                        if (hasPattern && hasPlace) {
+                            return { ok: true, raw };
+                        }
+                        if (hasPattern) sawPattern = true;
+                        if (hasPlace) sawPlace = true;
+                    }
+                    if (sawPlace && !sawPattern) {
+                        return {
+                            ok: false,
+                            hint: `請加上問句句型：「Where's the ${place.name}?」`
+                        };
+                    }
+                    return {
+                        ok: false,
+                        hint: `請向路人問路，說出：「Where's the ${place.name}?」`
+                    };
+                }
+
+                // 3) Lost NPC asks: "Where's the [place]?" -> Expect: "It's on [Street/Road]."
+                if (npcTask.type === 'help_lost_npc') {
+                    let sawPattern = false;
+                    let sawStreet = false;
+                    let sawAnyStreetWord = false;
+                    for (const raw of candidates) {
+                        const s = this.normalizeStreetText(this.normalize(raw));
+                        const hasPattern = /\b(it's|it is|its|is)\s+(on|in)\b/.test(s) || /\bon\s+[a-z]+\s+(street|road)\b/.test(s);
+                        const hasStreet = place.acceptedStreets.some(st => s.includes(st));
+                        if (/\b(street|road)\b/.test(s)) sawAnyStreetWord = true;
+                        if (hasPattern && hasStreet) {
+                            return { ok: true, raw };
+                        }
+                        if (hasPattern) sawPattern = true;
+                        if (hasStreet) sawStreet = true;
+                    }
+                    if (sawStreet && !sawPattern) {
+                        return {
+                            ok: false,
+                            hint: `路名正確！請用完整句型回答：「It's on ${place.primaryStreet}.」`
+                        };
+                    }
+                    if (sawAnyStreetWord && !sawStreet) {
+                        return {
+                            ok: false,
+                            hint: `再看一眼右上角地圖喔！${place.name} 是在 ${place.primaryStreet} 上面（It's on ${place.primaryStreet}.）。`
+                        };
+                    }
+                    return {
+                        ok: false,
+                        hint: `請查看地圖後完整回答：「It's on ____ Street / Road.」`
+                    };
+                }
+
+                return { ok: false, hint: '請再試一次！' };
+            }
+        };
+
+        /* =====================================================================
+           5. GAME STATE & MISSION MANAGEMENT
+           ===================================================================== */
+        const GameState = {
+            started: false,
+            mode: 'story',
+            missionIndex: 0,
+            score: 0,
+            targetPlace: null,
+
+            // Player grid & animation state
+            gridC: 1,
+            gridR: 0,
+            dir: 1, // Facing East along Cat Street
+            currentLocationName: "Lily's Home",
+            isMoving: false,
+            moveFrom: null,
+            moveTo: null,
+            moveProgress: 0,
+            turnFromYaw: DIRS[1].yaw,
+            turnToYaw: DIRS[1].yaw,
+            turnProgress: 1,
+
+            // Active NPCs & dialogue state
+            npcs: [],
+            activeNpc: null,
+            nearbyNpc: null,
+            routeHintPath: null, // Revealed when student asks passerby for directions
+
+            // Camera state
+            camMode: 'follow', // 'follow' or 'overview'
+            camYawOffset: 0,
+            camPitchOffset: 0,
+            minimapLarge: false
+        };
+
+        /* =====================================================================
+           6. THREE.JS 3D TOWN BUILDER
+           ===================================================================== */
+        let scene, camera, renderer, clock;
+        let lilyGroup, lilyLimbs = {};
+        let targetBeacon = null;
+        let routeLineGroup = null;
+        let bankCoinMesh = null;
+        let swingGroup = null;
+        let npcMeshes = [];
+        let animTime = 0;
+
+        // Helper: create crisp canvas texture for signs & road names
+        function createLabelTexture(text, bgColor, textColor, subText = '', width = 512, height = 160) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            // Rounded rect background
+            ctx.fillStyle = bgColor;
+            ctx.beginPath();
+            const r = 24;
+            ctx.moveTo(r, 8);
+            ctx.lineTo(width - r, 8);
+            ctx.quadraticCurveTo(width - 8, 8, width - 8, r);
+            ctx.lineTo(width - 8, height - r);
+            ctx.quadraticCurveTo(width - 8, height - 8, width - r, height - 8);
+            ctx.lineTo(r, height - 8);
+            ctx.quadraticCurveTo(8, height - 8, 8, height - r);
+            ctx.lineTo(8, r);
+            ctx.quadraticCurveTo(8, 8, r, 8);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.lineWidth = 8;
+            ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+            ctx.stroke();
+
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const fontSize = text.length > 14 ? 44 : text.length > 10 ? 52 : 62;
+            ctx.font = `900 ${fontSize}px Nunito, Arial, sans-serif`;
+            ctx.fillText(text, width / 2, subText ? height * 0.42 : height * 0.52);
+
+            if (subText) {
+                ctx.font = '800 30px Nunito, Arial, sans-serif';
+                ctx.fillStyle = textColor;
+                ctx.globalAlpha = 0.85;
+                ctx.fillText(subText, width / 2, height * 0.78);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createRoadTextMesh(text, x, z, rotY = 0) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 110;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 512, 110);
+            ctx.fillStyle = '#3b2f2f';
+            ctx.font = '900 56px Nunito, Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 256, 56);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.85), mat);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.rotation.z = rotY;
+            mesh.position.set(x, 0.08, z);
+            return mesh;
+        }
+
+        function addSignBoard(parent, text, x, y, z, bgColor, textColor, w = 5.4, h = 1.65, rotY = 0) {
+            const tex = createLabelTexture(text, bgColor, textColor);
+            const mat = new THREE.MeshBasicMaterial({ map: tex });
+            const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.25), [
+                new THREE.MeshLambertMaterial({ color: 0xffffff }),
+                new THREE.MeshLambertMaterial({ color: 0xffffff }),
+                new THREE.MeshLambertMaterial({ color: 0xffffff }),
+                new THREE.MeshLambertMaterial({ color: 0xffffff }),
+                mat,
+                mat
+            ]);
+            board.position.set(x, y, z);
+            board.rotation.y = rotY;
+            parent.add(board);
+            return board;
+        }
+
+        function addTree(parent, x, z, foliageColor = 0x4d8b31, scale = 1) {
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.28 * scale, 0.38 * scale, 1.8 * scale, 7),
+                new THREE.MeshLambertMaterial({ color: 0x7c4a2d })
+            );
+            trunk.position.y = 0.9 * scale;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const crownMat = new THREE.MeshLambertMaterial({ color: foliageColor });
+            const c1 = new THREE.Mesh(new THREE.SphereGeometry(1.15 * scale, 9, 8), crownMat);
+            c1.position.set(0, 2.3 * scale, 0);
+            c1.castShadow = true;
+            g.add(c1);
+
+            const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.8 * scale, 8, 7), crownMat);
+            c2.position.set(0.65 * scale, 1.9 * scale, 0.3 * scale);
+            g.add(c2);
+
+            g.position.set(x, 0, z);
+            parent.add(g);
+        }
+
+        function addSmallHouse(parent, x, z, wallColor = 0xf4ecd8, roofColor = 0xd96b43, scale = 1) {
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(2.3 * scale, 2.0 * scale, 2.1 * scale),
+                new THREE.MeshLambertMaterial({ color: wallColor })
+            );
+            body.position.y = 1.0 * scale;
+            body.castShadow = true;
+            g.add(body);
+
+            const roof = new THREE.Mesh(
+                new THREE.ConeGeometry(1.85 * scale, 1.4 * scale, 4),
+                new THREE.MeshLambertMaterial({ color: roofColor })
+            );
+            roof.position.y = 2.65 * scale;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            g.add(roof);
+
+            const door = new THREE.Mesh(
+                new THREE.BoxGeometry(0.55 * scale, 0.95 * scale, 0.1),
+                new THREE.MeshLambertMaterial({ color: 0x6b4423 })
+            );
+            door.position.set(0, 0.48 * scale, 1.06 * scale);
+            g.add(door);
+
+            g.position.set(x, 0, z);
+            parent.add(g);
+        }
+
+        function addStreetSignPost(parent, x, z, label1, label2) {
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.11, 0.14, 3.8, 8),
+                new THREE.MeshLambertMaterial({ color: 0x475569 })
+            );
+            pole.position.y = 1.9;
+            pole.castShadow = true;
+            g.add(pole);
+
+            addSignBoard(g, label1, 0, 3.55, 0, '#1e3a5f', '#ffffff', 3.4, 0.72, 0);
+            if (label2) {
+                addSignBoard(g, label2, 0, 2.75, 0, '#14532d', '#ffffff', 3.4, 0.72, Math.PI / 2);
+            }
+            g.position.set(x, 0, z);
+            parent.add(g);
+        }
+
+        function initThreeScene() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x9bd7f5);
+            scene.fog = new THREE.FogExp2(0x9bd7f5, 0.0045);
+
+            camera = new THREE.PerspectiveCamera(48, container.clientWidth / container.clientHeight, 0.5, 260);
+            camera.position.set(-28, 18, -8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            // Warm storybook sunlight
+            const hemi = new THREE.HemisphereLight(0xfffbeb, 0x86a873, 0.85);
+            scene.add(hemi);
+
+            const dirLight = new THREE.DirectionalLight(0xfff5d6, 0.88);
+            dirLight.position.set(35, 55, 25);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.left = -48;
+            dirLight.shadow.camera.right = 48;
+            dirLight.shadow.camera.top = 48;
+            dirLight.shadow.camera.bottom = -48;
+            scene.add(dirLight);
+
+            buildTownGroundAndRoads();
+            buildAllLandmarks();
+            buildLilyCharacter();
+            buildTargetBeacon();
+            routeLineGroup = new THREE.Group();
+            scene.add(routeLineGroup);
+
+            setupCameraDragControls(renderer.domElement);
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function buildTownGroundAndRoads() {
+            // Outer base ground
+            const baseGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(180, 150),
+                new THREE.MeshLambertMaterial({ color: 0x7ea960 })
+            );
+            baseGround.rotation.x = -Math.PI / 2;
+            baseGround.position.y = -0.15;
+            baseGround.receiveShadow = true;
+            scene.add(baseGround);
+
+            // Colored town blocks matching the textbook illustration!
+            const addBlock = (c1, c2, r1, r2, color) => {
+                const p1 = gridToWorld(c1, r1);
+                const p2 = gridToWorld(c2, r2);
+                const w = Math.abs(p2.x - p1.x);
+                const d = Math.abs(p2.z - p1.z);
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, 0.16, d),
+                    new THREE.MeshLambertMaterial({ color })
+                );
+                mesh.position.set((p1.x + p2.x) / 2, -0.06, (p1.z + p2.z) / 2);
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+            };
+
+            // Row -1 blocks (North of Cat Street)
+            addBlock(0, 2, -2, 0, 0x7aa35b);   // Lily's Home green yard
+            addBlock(2, 4, -2, 0, 0xd97d72);   // City Library coral yard
+            // Large warm sandy block (Post Office & east cottages)
+            addBlock(4, 6, -2, 2, 0xdca058);
+            // MRT Station green block
+            addBlock(6, 8.2, -2, 2, 0x78a65a);
+            // Row 1 blocks
+            addBlock(0, 2, 0, 2, 0xd87b72);    // Supermarket block
+            addBlock(2, 4, 0, 2, 0xdca058);    // Open tan park block
+            // Row 3 blocks
+            addBlock(0, 2, 2, 4, 0xdca058);    // Convenience Store block
+            addBlock(2, 4, 2, 4, 0xdcb464);    // Park block
+            addBlock(4, 6, 2, 4, 0xd06a5c);    // Museum coral block
+            addBlock(6, 8.2, 2, 4, 0xdca058);  // Police Station block
+            // Row 5 blocks
+            addBlock(0, 2, 4, 6, 0x4b5878);    // Hospital navy block
+            addBlock(2, 6, 4, 6, 0xf2e7d0);    // Bookstore & cottages cream block
+            addBlock(6, 8.2, 4, 6, 0xdca058);  // School yard block
+            // Row 7 blocks (South of Blue Road)
+            addBlock(0, 2, 6, 8.2, 0x7aa35b);  // Fire Station green block
+            addBlock(2, 6, 6, 8.2, 0x7aa35b);  // Bank green block
+
+            // Cream-colored roads matching the textbook map
+            const roadMat = new THREE.MeshLambertMaterial({ color: 0xf0e8d0 });
+            const addRoadStrip = (c1, r1, c2, r2, width = 3.2) => {
+                const p1 = gridToWorld(c1, r1);
+                const p2 = gridToWorld(c2, r2);
+                const len = Math.hypot(p2.x - p1.x, p2.z - p1.z) + width;
+                const isHoriz = Math.abs(p2.x - p1.x) >= Math.abs(p2.z - p1.z);
+                const geom = isHoriz
+                    ? new THREE.BoxGeometry(len, 0.14, width)
+                    : new THREE.BoxGeometry(width, 0.14, len);
+                const road = new THREE.Mesh(geom, roadMat);
+                road.position.set((p1.x + p2.x) / 2, 0.0, (p1.z + p2.z) / 2);
+                road.receiveShadow = true;
+                scene.add(road);
+            };
+
+            // Horizontal roads
+            addRoadStrip(0.4, 0, 4, 0, 3.2);    // Cat Street
+            addRoadStrip(0.4, 2, 7.8, 2, 3.3);  // Sunny Road
+            addRoadStrip(0.4, 4, 7.8, 4, 3.3);  // Happy Road
+            addRoadStrip(0.4, 6, 7.8, 6, 3.3);  // Blue Road
+
+            // Vertical roads
+            addRoadStrip(2, -1.6, 2, 7.8, 3.2); // Red Street
+            addRoadStrip(4, -1.6, 4, 7.8, 3.2); // Yellow Road
+            addRoadStrip(6, -1.6, 6, 6.4, 3.2); // White Street
+
+            // Ground Street Labels (exactly matching the map image)
+            scene.add(createRoadTextMesh('Cat Street', gridToWorld(3, 0).x, gridToWorld(3, 0).z, 0));
+            scene.add(createRoadTextMesh('Sunny Road', gridToWorld(1, 2).x, gridToWorld(1, 2).z, 0));
+            scene.add(createRoadTextMesh('Sunny Road', gridToWorld(7, 2).x, gridToWorld(7, 2).z, 0));
+            scene.add(createRoadTextMesh('Happy Road', gridToWorld(1, 4).x, gridToWorld(1, 4).z, 0));
+            scene.add(createRoadTextMesh('Blue Road', gridToWorld(1.2, 6).x, gridToWorld(1.2, 6).z, 0));
+
+            scene.add(createRoadTextMesh('Red Street', gridToWorld(2, -0.8).x, gridToWorld(2, -0.8).z, Math.PI / 2));
+            scene.add(createRoadTextMesh('Yellow Road', gridToWorld(4, 3).x, gridToWorld(4, 3).z, Math.PI / 2));
+            scene.add(createRoadTextMesh('White Street', gridToWorld(6, 3).x, gridToWorld(6, 3).z, Math.PI / 2));
+
+            // 3D Intersection Signposts
+            addStreetSignPost(scene, gridToWorld(2.26, 0.28).x, gridToWorld(2.26, 0.28).z, 'Cat Street', 'Red Street');
+            addStreetSignPost(scene, gridToWorld(2.26, 2.28).x, gridToWorld(2.26, 2.28).z, 'Sunny Road', 'Red Street');
+            addStreetSignPost(scene, gridToWorld(4.26, 2.28).x, gridToWorld(4.26, 2.28).z, 'Sunny Road', 'Yellow Road');
+            addStreetSignPost(scene, gridToWorld(6.26, 2.28).x, gridToWorld(6.26, 2.28).z, 'Sunny Road', 'White Street');
+            addStreetSignPost(scene, gridToWorld(4.26, 4.28).x, gridToWorld(4.26, 4.28).z, 'Happy Road', 'Yellow Road');
+            addStreetSignPost(scene, gridToWorld(2.26, 6.28).x, gridToWorld(2.26, 6.28).z, 'Blue Road', 'Red Street');
+            addStreetSignPost(scene, gridToWorld(6.26, 6.28).x, gridToWorld(6.26, 6.28).z, 'Blue Road', 'White Street');
+        }
+
+        function buildAllLandmarks() {
+            const worldPos = (c, r) => gridToWorld(c, r);
+
+            // 1. Lily's Home (1, -1)
+            {
+                const p = worldPos(1, -1);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.6, 4.6), new THREE.MeshLambertMaterial({ color: 0xa06443 }));
+                body.position.y = 1.8; body.castShadow = true; g.add(body);
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.5, 4), new THREE.MeshLambertMaterial({ color: 0x6b3f28 }));
+                roof.position.y = 4.85; roof.rotation.y = Math.PI / 4; roof.castShadow = true; g.add(roof);
+                const door = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.0, 0.2), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+                door.position.set(0, 1.0, 2.35); g.add(door);
+                addSignBoard(g, "Lily's Home", 0, 6.4, 1.5, '#d9534f', '#ffffff', 5.4, 1.45);
+                addTree(g, -4.2, -0.5, 0x8d5524, 1.15);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 2. City Library (3, -1)
+            {
+                const p = worldPos(3, -1);
+                const g = new THREE.Group();
+                const leftWing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 5.2, 4.4), new THREE.MeshLambertMaterial({ color: 0xf4a940 }));
+                leftWing.position.set(-1.5, 2.6, 0); leftWing.castShadow = true; g.add(leftWing);
+                const rightWing = new THREE.Mesh(new THREE.BoxGeometry(4.4, 4.0, 4.0), new THREE.MeshLambertMaterial({ color: 0x6d4732 }));
+                rightWing.position.set(2.0, 2.0, 0); rightWing.castShadow = true; g.add(rightWing);
+                // Window bands
+                for (let i = 0; i < 3; i++) {
+                    const win = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.45, 0.18), new THREE.MeshLambertMaterial({ color: 0x754c24 }));
+                    win.position.set(-1.5, 1.6 + i * 1.15, 2.22); g.add(win);
+                }
+                addSignBoard(g, 'City Library', 0, 6.3, 1.4, '#4c8c4a', '#ffffff', 5.8, 1.55);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 3. Happy Supermarket (1, 1)
+            {
+                const p = worldPos(1, 1);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.8, 4.8), new THREE.MeshLambertMaterial({ color: 0xfbe78b }));
+                body.position.y = 1.9; body.castShadow = true; g.add(body);
+                const awning = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.7, 1.4), new THREE.MeshLambertMaterial({ color: 0xe55934 }));
+                awning.position.set(0, 3.2, 2.5); g.add(awning);
+                const door = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.3, 0.2), new THREE.MeshLambertMaterial({ color: 0x4b5563 }));
+                door.position.set(-1.1, 1.15, 2.42); g.add(door);
+                addSignBoard(g, 'Happy Supermarket', 0, 5.1, 1.8, '#539e48', '#fffbeb', 6.8, 1.6);
+                addTree(g, -4.6, -0.6, 0xe8a838, 1.0);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 4. Post Office (4.85, 1) + Red & Green Mailboxes + 3 Cottages on east side
+            {
+                const p = worldPos(4.85, 1);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.8, 4.4), new THREE.MeshLambertMaterial({ color: 0x4a86e8 }));
+                body.position.y = 1.9; body.castShadow = true; g.add(body);
+                const win = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.5, 0.2), new THREE.MeshLambertMaterial({ color: 0xd9f2ff }));
+                win.position.set(-0.9, 2.2, 2.22); g.add(win);
+                // Green & Red Taiwan-style mailboxes!
+                const mbGreen = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.4, 0.75), new THREE.MeshLambertMaterial({ color: 0x2f855a }));
+                mbGreen.position.set(-2.6, 0.9, 3.1); mbGreen.castShadow = true; g.add(mbGreen);
+                const mbRed = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.4, 0.75), new THREE.MeshLambertMaterial({ color: 0xdc4c3e }));
+                mbRed.position.set(-1.3, 0.9, 3.1); mbRed.castShadow = true; g.add(mbRed);
+                addSignBoard(g, 'Post Office', 0, 5.1, 1.6, '#ffffff', '#1e40af', 5.6, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+
+                // 3 cute decorative cottages near White Street (just like the illustration)
+                const cBase = worldPos(5.6, -1.1);
+                addSmallHouse(scene, cBase.x, cBase.z, 0xffffff, 0xd96b43, 0.85);
+                addSmallHouse(scene, cBase.x, cBase.z + 4.4, 0xfdf5e6, 0xc8553d, 0.85);
+                addSmallHouse(scene, cBase.x, cBase.z + 8.8, 0xffffff, 0xd96b43, 0.85);
+            }
+
+            // 5. MRT Station (7, 1)
+            {
+                const p = worldPos(7, 1);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.7, 4.6), new THREE.MeshLambertMaterial({ color: 0xf4a63a }));
+                body.position.y = 1.85; body.castShadow = true; g.add(body);
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.65, 5.4), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+                roof.position.y = 3.95; roof.castShadow = true; g.add(roof);
+                // M logo badge
+                const mDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.3, 18), new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+                mDisc.rotation.x = Math.PI / 2; mDisc.position.set(3.2, 3.6, 2.5); g.add(mDisc);
+                addSignBoard(g, 'MRT Station', 0, 5.4, 1.6, '#2563eb', '#ffffff', 6.0, 1.55);
+                addTree(g, 3.8, -2.5, 0x3b6e4c, 1.4);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 6. Convenience Store (1, 3)
+            {
+                const p = worldPos(1, 3);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.8, 4.6), new THREE.MeshLambertMaterial({ color: 0x6b4730 }));
+                body.position.y = 1.9; body.castShadow = true; g.add(body);
+                const stripe = new THREE.Mesh(new THREE.BoxGeometry(6.35, 1.2, 4.7), new THREE.MeshLambertMaterial({ color: 0xf27138 }));
+                stripe.position.y = 3.4; g.add(stripe);
+                const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 0.2), new THREE.MeshLambertMaterial({ color: 0xe66a3c }));
+                door.position.set(0, 1.1, 2.35); g.add(door);
+                addSignBoard(g, 'Convenience Store', 0, 5.2, 1.6, '#ea580c', '#ffffff', 6.8, 1.55);
+                addSignBoard(g, '24H', 3.9, 3.0, 1.0, '#1e293b', '#facc15', 1.8, 1.0);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 7. Park (3, 3) with Swing Set, Bench & Colorful Trees
+            {
+                const p = worldPos(3, 3);
+                const g = new THREE.Group();
+                // Park grass patch
+                const grass = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.18, 8.6), new THREE.MeshLambertMaterial({ color: 0x82b358 }));
+                grass.position.y = 0.08; grass.receiveShadow = true; g.add(grass);
+                // Red mat under swings
+                const mat = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 2.5), new THREE.MeshLambertMaterial({ color: 0xe05a47 }));
+                mat.position.set(0.3, 0.16, 1.2); g.add(mat);
+                // Swing frame
+                const frameMat = new THREE.MeshLambertMaterial({ color: 0x644127 });
+                const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 4.6, 8), frameMat);
+                topBar.rotation.z = Math.PI / 2; topBar.position.set(0.3, 3.2, -0.5); g.add(topBar);
+                [-1.9, 2.5].forEach(lx => {
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.4, 8), frameMat);
+                    leg.position.set(lx, 1.6, -0.5); g.add(leg);
+                });
+                // Animated swings
+                swingGroup = new THREE.Group();
+                swingGroup.position.set(0.3, 3.2, -0.5);
+                [-1.0, 0.2, 1.4].forEach(sx => {
+                    const rope = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.0, 0.08), new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
+                    rope.position.set(sx, -1.0, 0); swingGroup.add(rope);
+                    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 0.45), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+                    seat.position.set(sx, -2.0, 0); swingGroup.add(seat);
+                });
+                g.add(swingGroup);
+                // Trees around park
+                addTree(g, -3.7, -2.2, 0xd96b27, 1.0);
+                addTree(g, -2.1, -2.8, 0x8b4513, 0.85);
+                addTree(g, 3.8, -1.5, 0x2f7d4b, 1.15);
+                addSignBoard(g, 'Park', 2.4, 4.6, 2.6, '#ffffff', '#15803d', 3.8, 1.35);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 8. Museum (4.9, 3)
+            {
+                const p = worldPos(4.9, 3);
+                const g = new THREE.Group();
+                const base = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 4.4), new THREE.MeshLambertMaterial({ color: 0x7c5134 }));
+                base.position.y = 1.8; base.castShadow = true; g.add(base);
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.9, 4.8), new THREE.MeshLambertMaterial({ color: 0xf4c56c }));
+                roof.position.y = 3.9; g.add(roof);
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(1.7, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xe6b355 }));
+                dome.position.y = 4.35; g.add(dome);
+                // Classical white columns
+                [-2.2, -0.75, 0.75, 2.2].forEach(cx => {
+                    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 3.4, 10), new THREE.MeshLambertMaterial({ color: 0xfff8e7 }));
+                    col.position.set(cx, 1.7, 2.3); g.add(col);
+                });
+                addSignBoard(g, 'Museum', 0, 6.6, 1.5, '#fef3c7', '#78350f', 5.2, 1.45);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 9. Police Station (7, 3)
+            {
+                const p = worldPos(7, 3);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.8, 4.6), new THREE.MeshLambertMaterial({ color: 0xf3e4c9 }));
+                body.position.y = 1.9; body.castShadow = true; g.add(body);
+                const topTrim = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.85, 4.8), new THREE.MeshLambertMaterial({ color: 0x3b334f }));
+                topTrim.position.y = 4.0; g.add(topTrim);
+                const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.75), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+                badge.position.set(-2.3, 2.7, 2.45); g.add(badge);
+                addSignBoard(g, 'Police Station', 0, 5.5, 1.6, '#dc4c3e', '#ffffff', 6.0, 1.55);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 10. Hospital (1, 5) + Ambulance
+            {
+                const p = worldPos(1, 5);
+                const g = new THREE.Group();
+                const left = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.8, 4.4), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+                left.position.set(-1.3, 1.9, 0); left.castShadow = true; g.add(left);
+                const right = new THREE.Mesh(new THREE.BoxGeometry(3.2, 5.5, 4.4), new THREE.MeshLambertMaterial({ color: 0x7cb9e8 }));
+                right.position.set(2.3, 2.75, 0); right.castShadow = true; g.add(right);
+                // Red Cross
+                const crossMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
+                const hBar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.25), crossMat);
+                hBar.position.set(2.3, 4.2, 2.25); g.add(hBar);
+                const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.25), crossMat);
+                vBar.position.set(2.3, 4.2, 2.25); g.add(vBar);
+                // Cute Ambulance
+                const amb = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.3, 1.25), new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
+                amb.position.set(2.2, 0.85, 3.1); amb.castShadow = true; g.add(amb);
+                const ambLight = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+                ambLight.position.set(2.2, 1.65, 3.1); g.add(ambLight);
+                addSignBoard(g, 'Hospital', 0, 6.6, 1.5, '#ef4444', '#ffffff', 5.4, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 11. Bookstore (3, 5) + Neighboring 3 Cottages
+            {
+                const p = worldPos(3, 5);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.8, 4.4), new THREE.MeshLambertMaterial({ color: 0x9c5a3c }));
+                body.position.y = 1.9; body.castShadow = true; g.add(body);
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.7, 4.8), new THREE.MeshLambertMaterial({ color: 0x5c3624 }));
+                roof.position.y = 4.05; g.add(roof);
+                const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.1, 0.2), new THREE.MeshLambertMaterial({ color: 0xe66a3c }));
+                door.position.set(0, 1.05, 2.25); g.add(door);
+                addSignBoard(g, 'Bookstore', 0, 5.4, 1.5, '#b45309', '#fffbeb', 5.4, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+
+                // 3 cozy houses east of Bookstore
+                const cBase = worldPos(4.7, 5);
+                addSmallHouse(scene, cBase.x - 2.4, cBase.z, 0xe8d5b7, 0x8b6f4e, 0.95);
+                addSmallHouse(scene, cBase.x + 0.4, cBase.z, 0xfdf5e6, 0x9c6644, 0.95);
+                addSmallHouse(scene, cBase.x + 3.2, cBase.z, 0xead7c3, 0x7f5539, 0.95);
+            }
+
+            // 12. Fire Station (1, 7) + Fire Truck
+            {
+                const p = worldPos(1, 7);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(6.4, 4.0, 4.6), new THREE.MeshLambertMaterial({ color: 0xb93829 }));
+                body.position.y = 2.0; body.castShadow = true; g.add(body);
+                // 3 Garage bays
+                [-1.9, 0, 1.9].forEach(bx => {
+                    const bay = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.1, 0.2), new THREE.MeshLambertMaterial({ color: 0xfff5e4 }));
+                    bay.position.set(bx, 1.05, -2.35); g.add(bay);
+                });
+                // Red Fire Truck parked beside it
+                const truck = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.5, 1.4), new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+                truck.position.set(4.5, 0.9, -0.5); truck.castShadow = true; g.add(truck);
+                const ladder = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.5), new THREE.MeshLambertMaterial({ color: 0xfef08a }));
+                ladder.position.set(4.5, 1.8, -0.5); g.add(ladder);
+                addSignBoard(g, 'Fire Station', 0, 5.3, -1.6, '#991b1b', '#fef08a', 5.8, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 13. Bank (3, 7) + Rotating Golden $ Coin
+            {
+                const p = worldPos(3, 7);
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.BoxGeometry(6.6, 4.2, 4.6), new THREE.MeshLambertMaterial({ color: 0x4ca973 }));
+                body.position.y = 2.1; body.castShadow = true; g.add(body);
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.65, 5.0), new THREE.MeshLambertMaterial({ color: 0x2f7a50 }));
+                roof.position.y = 4.4; g.add(roof);
+                // Rotating golden coin on roof
+                bankCoinMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.3, 1.3, 0.35, 20),
+                    new THREE.MeshLambertMaterial({ color: 0xf59e0b })
+                );
+                bankCoinMesh.rotation.x = Math.PI / 2;
+                bankCoinMesh.position.set(2.3, 5.7, 0);
+                g.add(bankCoinMesh);
+                addSignBoard(g, 'Bank', -0.4, 5.6, -1.6, '#166534', '#fde047', 4.6, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+
+            // 14. School (7, 5) + Red Oval Running Track!
+            {
+                const p = worldPos(7, 5);
+                const g = new THREE.Group();
+                // Red oval track ring
+                const track = new THREE.Mesh(
+                    new THREE.TorusGeometry(4.9, 0.95, 8, 32),
+                    new THREE.MeshLambertMaterial({ color: 0xd94f43 })
+                );
+                track.rotation.x = Math.PI / 2;
+                track.scale.set(1.25, 0.85, 0.16);
+                track.position.y = 0.08;
+                g.add(track);
+                // Inner green field
+                const field = new THREE.Mesh(
+                    new THREE.CylinderGeometry(4.0, 4.0, 0.14, 24),
+                    new THREE.MeshLambertMaterial({ color: 0x67a855 })
+                );
+                field.scale.set(1.25, 1, 0.82);
+                field.position.y = 0.07;
+                g.add(field);
+                // School main building
+                const main = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 3.4), new THREE.MeshLambertMaterial({ color: 0xf3d250 }));
+                main.position.set(0, 1.8, 1.4); main.castShadow = true; g.add(main);
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0xd9534f }));
+                roof.position.set(0, 4.4, 1.4); roof.rotation.y = Math.PI / 4; g.add(roof);
+                addTree(g, -2.5, -1.6, 0x3b7a57, 1.0);
+                addSignBoard(g, 'School', 0, 6.2, 1.4, '#dc2626', '#fef08a', 5.0, 1.5);
+                g.position.set(p.x, 0, p.z);
+                scene.add(g);
+            }
+        }
+
+        function buildLilyCharacter() {
+            lilyGroup = new THREE.Group();
+
+            // Legs
+            const legMat = new THREE.MeshLambertMaterial({ color: 0xffdbac });
+            const shoeMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const makeLeg = (x) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(x, 0.85, 0);
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.75, 8), legMat);
+                leg.position.y = -0.35;
+                pivot.add(leg);
+                const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.48), shoeMat);
+                shoe.position.set(0, -0.75, 0.08);
+                pivot.add(shoe);
+                lilyGroup.add(pivot);
+                return pivot;
+            };
+            lilyLimbs.leftLeg = makeLeg(-0.24);
+            lilyLimbs.rightLeg = makeLeg(0.24);
+
+            // Blue school skirt & white blouse (just like Lily in the textbook!)
+            const skirt = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.36, 0.62, 0.65, 12),
+                new THREE.MeshLambertMaterial({ color: 0x3b4cca })
+            );
+            skirt.position.y = 1.1; skirt.castShadow = true; lilyGroup.add(skirt);
+
+            const torso = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.34, 0.38, 0.75, 10),
+                new THREE.MeshLambertMaterial({ color: 0xffffff })
+            );
+            torso.position.y = 1.72; torso.castShadow = true; lilyGroup.add(torso);
+
+            // Red backpack
+            const pack = new THREE.Mesh(
+                new THREE.BoxGeometry(0.65, 0.72, 0.35),
+                new THREE.MeshLambertMaterial({ color: 0xef4444 })
+            );
+            pack.position.set(0, 1.72, -0.4); pack.castShadow = true; lilyGroup.add(pack);
+
+            // Arms
+            const makeArm = (x) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(x, 1.98, 0);
+                const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.65, 8), legMat);
+                arm.position.y = -0.3;
+                pivot.add(arm);
+                lilyGroup.add(pivot);
+                return pivot;
+            };
+            lilyLimbs.leftArm = makeArm(-0.48);
+            lilyLimbs.rightArm = makeArm(0.48);
+
+            // Head & Hair & Cute Bow
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.52, 14, 12), legMat);
+            head.position.y = 2.55; head.castShadow = true; lilyGroup.add(head);
+
+            const hair = new THREE.Mesh(
+                new THREE.SphereGeometry(0.56, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+                new THREE.MeshLambertMaterial({ color: 0x3b2820 })
+            );
+            hair.position.y = 2.6; lilyGroup.add(hair);
+
+            const bow = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 0.18, 0.18),
+                new THREE.MeshLambertMaterial({ color: 0xf43f5e })
+            );
+            bow.position.set(0, 3.12, 0.15); lilyGroup.add(bow);
+
+            // Forward direction pointer ring at Lily's feet
+            const dirArrow = new THREE.Mesh(
+                new THREE.ConeGeometry(0.32, 0.72, 4),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            dirArrow.rotation.x = Math.PI / 2;
+            dirArrow.position.set(0, 0.18, 1.35);
+            lilyGroup.add(dirArrow);
+
+            scene.add(lilyGroup);
+        }
+
+        function buildTargetBeacon() {
+            targetBeacon = new THREE.Group();
+            const beam = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.1, 1.6, 14, 16, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+            );
+            beam.position.y = 7;
+            targetBeacon.add(beam);
+
+            const diamond = new THREE.Mesh(
+                new THREE.OctahedronGeometry(1.15),
+                new THREE.MeshLambertMaterial({ color: 0xf59e0b, emissive: 0xb45309 })
+            );
+            diamond.position.y = 9.5;
+            targetBeacon.add(diamond);
+            targetBeacon.userData.diamond = diamond;
+
+            scene.add(targetBeacon);
+        }
+
+        // Create a 3D passerby NPC with floating ? or ! icon
+        function createNPCMesh(npc) {
+            const g = new THREE.Group();
+            const shirtColors = {
+                user_asks_npc: 0xf59e0b, // Yellow: Student asks for directions
+                ask_user_dest: 0x0ea5e9, // Blue: Passerby asks Where are you going?
+                help_lost_npc: 0xec4899  // Pink: Lost traveler asks Where's the ___?
+            };
+            const shirtColor = shirtColors[npc.type] || 0x10b981;
+
+            const pants = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.9, 10), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+            pants.position.y = 0.45; g.add(pants);
+
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.4, 0.95, 10), new THREE.MeshLambertMaterial({ color: shirtColor }));
+            body.position.y = 1.35; body.castShadow = true; g.add(body);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), new THREE.MeshLambertMaterial({ color: 0xffdbac }));
+            head.position.y = 2.25; head.castShadow = true; g.add(head);
+
+            // Floating speech marker above NPC
+            const badgeText = npc.type === 'user_asks_npc' ? '❓ 問路' : npc.type === 'ask_user_dest' ? '💬 問你' : '🆘 幫指路';
+            const badgeBg = npc.type === 'user_asks_npc' ? '#f59e0b' : npc.type === 'ask_user_dest' ? '#0284c7' : '#db2777';
+            const marker = addSignBoard(g, badgeText, 0, 3.65, 0, badgeBg, '#ffffff', 2.8, 1.05);
+            g.userData.marker = marker;
+
+            // Place NPC slightly to the sidewalk edge of the node
+            const p = gridToWorld(npc.c, npc.r);
+            g.position.set(p.x + 1.45, 0, p.z - 1.35);
+            scene.add(g);
+            return g;
+        }
+
+        function drawRouteHintIn3D(path) {
+            // Clear old dots
+            while (routeLineGroup.children.length > 0) {
+                routeLineGroup.remove(routeLineGroup.children[0]);
+            }
+            if (!path || path.length < 2) return;
+
+            const dotMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            for (let i = 0; i < path.length - 1; i++) {
+                const a = gridToWorld(path[i][0], path[i][1]);
+                const b = gridToWorld(path[i + 1][0], path[i + 1][1]);
+                const steps = 4;
+                for (let s = 0; s < steps; s++) {
+                    const t = s / steps;
+                    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 10), dotMat);
+                    dot.position.set(a.x + (b.x - a.x) * t, 0.14, a.z + (b.z - a.z) * t);
+                    routeLineGroup.add(dot);
+                }
+            }
+        }
+
+        function setupCameraDragControls(domEl) {
+            let dragging = false;
+            let lastX = 0, lastY = 0;
+
+            const onDown = (x, y) => { dragging = true; lastX = x; lastY = y; };
+            const onMove = (x, y) => {
+                if (!dragging) return;
+                const dx = x - lastX;
+                const dy = y - lastY;
+                lastX = x; lastY = y;
+                GameState.camYawOffset -= dx * 0.007;
+                GameState.camPitchOffset = Math.max(-0.35, Math.min(0.45, GameState.camPitchOffset + dy * 0.005));
+            };
+            const onUp = () => { dragging = false; };
+
+            domEl.addEventListener('mousedown', (e) => onDown(e.clientX, e.clientY));
+            window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', onUp);
+
+            domEl.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) onDown(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: true });
+            domEl.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: true });
+            window.addEventListener('touchend', onUp);
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!renderer || !camera || !container) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        /* =====================================================================
+           7. NPC SPAWNING & DIALOGUE INTERACTION LOGIC
+           ===================================================================== */
+        function spawnMissionNPCs(targetPlace, startNode = [1, 0]) {
+            // Clear existing 3D NPCs
+            npcMeshes.forEach(m => scene.remove(m));
+            npcMeshes = [];
+            GameState.npcs = [];
+            GameState.activeNpc = null;
+            GameState.nearbyNpc = null;
+            GameState.routeHintPath = null;
+            drawRouteHintIn3D(null);
+
+            const path = findShortestPath(startNode, targetPlace.doorNodes);
+
+            // Pick 3 distinct road spots along or near the path from the current start node
+            const candidateNodes = [];
+            for (let i = 1; i < path.length - 1; i++) {
+                candidateNodes.push(path[i]);
+            }
+            // Only add fallback intersections if the shortest path has fewer than 3 intermediate nodes
+            const fallbackIntersections = [[2, 0], [2, 2], [4, 2], [4, 4], [6, 2], [6, 4], [2, 4], [2, 6], [6, 6], [4, 6]];
+            for (const f of fallbackIntersections) {
+                if (candidateNodes.length >= 3) break;
+                const isStart = f[0] === startNode[0] && f[1] === startNode[1];
+                const isGoal = targetPlace.doorNodes.some(g => g[0] === f[0] && g[1] === f[1]);
+                const already = candidateNodes.some(n => n[0] === f[0] && n[1] === f[1]);
+                if (!isStart && !isGoal && !already) candidateNodes.push(f);
+            }
+
+            // Pick a random other landmark for the "help_lost_npc" question
+            const otherPlaces = PLACES.filter(p => !p.isStartOnly && p.id !== targetPlace.id);
+            const randomPlace = otherPlaces[Math.floor(Math.random() * otherPlaces.length)];
+
+            const templates = [
+                {
+                    id: 'npc_ask_way',
+                    name: 'Emma',
+                    avatar: '👩',
+                    type: 'user_asks_npc',
+                    place: targetPlace,
+                    completed: false
+                },
+                {
+                    id: 'npc_ask_dest',
+                    name: 'Tom',
+                    avatar: '🧑',
+                    type: 'ask_user_dest',
+                    place: targetPlace,
+                    completed: false
+                },
+                {
+                    id: 'npc_help_lost',
+                    name: 'Mr. Chen',
+                    avatar: '🧔',
+                    type: 'help_lost_npc',
+                    place: randomPlace,
+                    completed: false
+                }
+            ];
+
+            // Distribute evenly along candidateNodes
+            const pickedIndices = candidateNodes.length >= 3
+                ? [0, Math.floor(candidateNodes.length / 2), candidateNodes.length - 1]
+                : [0, 1, 2];
+
+            templates.forEach((tpl, idx) => {
+                const node = candidateNodes[pickedIndices[idx]] || fallbackIntersections[idx];
+                const npc = { ...tpl, c: node[0], r: node[1] };
+                const mesh = createNPCMesh(npc);
+                npc.mesh = mesh;
+                npcMeshes.push(mesh);
+                GameState.npcs.push(npc);
+            });
+        }
+
+        function openNPCDialogue(npc) {
+            if (!npc || npc.completed) return;
+            GameState.activeNpc = npc;
+            AudioEngine.playSFX('npc');
+
+            const panel = document.getElementById('dialogue-panel');
+            const avatar = document.getElementById('dlg-avatar');
+            const nameEl = document.getElementById('dlg-npc-name');
+            const badge = document.getElementById('dlg-badge');
+            const inst = document.getElementById('dlg-instruction');
+            const npcText = document.getElementById('dlg-npc-text');
+            const npcZh = document.getElementById('dlg-npc-zh');
+            const pattern = document.getElementById('dlg-pattern-text');
+            const hintBox = document.getElementById('dlg-hint-box');
+            const hintAns = document.getElementById('dlg-hint-answer');
+            const fb = document.getElementById('dlg-feedback');
+
+            avatar.textContent = npc.avatar;
+            nameEl.textContent = npc.name;
+            hintBox.classList.add('hidden');
+            fb.classList.add('hidden');
+
+            let spokenPrompt = '';
+            if (npc.type === 'ask_user_dest') {
+                badge.textContent = '🔵 路人問你';
+                badge.className = 'text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700';
+                inst.textContent = '請用語音完整回答你要去的目的地！';
+                spokenPrompt = 'Hi Lily! Where are you going?';
+                npcText.textContent = `"${spokenPrompt}"`;
+                npcZh.textContent = '（嗨 Lily！你要去哪裡？）';
+                pattern.innerHTML = `I'm going to the <span class="text-rose-600 underline decoration-wavy">________</span>.`;
+                hintAns.textContent = `I'm going to the ${npc.place.name}.`;
+            } else if (npc.type === 'user_asks_npc') {
+                badge.textContent = '🟡 主動問路';
+                badge.className = 'text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
+                inst.textContent = '請用語音向路人詢問目的地在哪裡，路人會標示路線給你！';
+                spokenPrompt = 'Hello Lily! Can I help you? Ask me where to go!';
+                npcText.textContent = `"${spokenPrompt}"`;
+                npcZh.textContent = '（哈囉 Lily！需要幫忙嗎？問我路吧！）';
+                pattern.innerHTML = `Where's the <span class="text-rose-600 underline decoration-wavy">________</span>?`;
+                hintAns.textContent = `Where's the ${npc.place.name}?`;
+            } else {
+                badge.textContent = '🩷 幫路人指路';
+                badge.className = 'text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700';
+                inst.textContent = '請看右上角地圖，並用語音告訴迷路的路人在哪條街！';
+                spokenPrompt = `Excuse me! Where's the ${npc.place.name}?`;
+                npcText.textContent = `"${spokenPrompt}"`;
+                npcZh.textContent = `（不好意思！請問 ${npc.place.name}（${npc.place.zh}）在哪裡？）`;
+                pattern.innerHTML = `It's on <span class="text-emerald-700 underline decoration-wavy">________</span> Street / Road.`;
+                hintAns.textContent = `It's on ${npc.place.primaryStreet}.`;
+            }
+
+            npc.spokenPrompt = spokenPrompt;
+            panel.classList.remove('hidden');
+            AudioEngine.speak(spokenPrompt);
+        }
+
+        function closeNPCDialogue() {
+            GameState.activeNpc = null;
+            document.getElementById('dialogue-panel').classList.add('hidden');
+        }
+
+        function completeNPCDialogue(npc) {
+            npc.completed = true;
+            GameState.score += 100;
+            AudioEngine.playSFX('correct');
+
+            // Change floating 3D marker to green checkmark
+            if (npc.mesh && npc.mesh.userData.marker) {
+                const tex = createLabelTexture('✔ 完成', '#10b981', '#ffffff');
+                npc.mesh.userData.marker.material[4].map = tex;
+                npc.mesh.userData.marker.material[5].map = tex;
+                npc.mesh.userData.marker.material[4].needsUpdate = true;
+                npc.mesh.userData.marker.material[5].needsUpdate = true;
+            }
+
+            const fb = document.getElementById('dlg-feedback');
+            fb.className = 'mt-2.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300';
+            fb.classList.remove('hidden');
+
+            let reply = 'Great job! Have a nice day!';
+            if (npc.type === 'user_asks_npc') {
+                reply = `It's on ${npc.place.primaryStreet}. Follow the red dots!`;
+                fb.textContent = `🎉 問路成功！${npc.name} 回答：「It's on ${npc.place.primaryStreet}.」並在地圖標出紅點路線！`;
+                GameState.routeHintPath = findShortestPath([GameState.gridC, GameState.gridR], GameState.targetPlace.doorNodes);
+                drawRouteHintIn3D(GameState.routeHintPath);
+            } else if (npc.type === 'ask_user_dest') {
+                reply = `Awesome! The ${npc.place.name} is on ${npc.place.primaryStreet}. Be careful!`;
+                fb.textContent = `🎉 回答完全正確！獲得 ⭐ +100 分！`;
+            } else {
+                reply = `Thank you so much! It's on ${npc.place.primaryStreet}!`;
+                fb.textContent = `🎉 指路成功！${npc.name} 非常感謝你！獲得 ⭐ +100 分！`;
+            }
+
+            updateHUD();
+            AudioEngine.speak(reply, () => {
+                setTimeout(() => {
+                    if (GameState.activeNpc === npc) {
+                        closeNPCDialogue();
+                        showToast('請繼續用語音指令（Go straight / Turn left / Turn right）前進！', 'success');
+                    }
+                }, 900);
+            });
+        }
+
+        /* =====================================================================
+           8. VOICE MOVEMENT & INPUT HANDLER
+           ===================================================================== */
+        // Trigger action immediately as soon as live interim speech matches a valid command or answer
+        function handleInstantSpeechMatch(candidates) {
+            if (!GameState.started) return false;
+
+            // Priority 1: Active NPC dialogue — trigger immediately ONLY when completely correct
+            if (GameState.activeNpc) {
+                const res = SpeechEvaluator.evaluateDialogue(candidates, GameState.activeNpc);
+                if (res.ok) {
+                    setTranscript(`✅ 偵測成功：「${res.raw || candidates[0]}」`, '🟢');
+                    completeNPCDialogue(GameState.activeNpc);
+                    return true;
+                }
+                return false;
+            }
+
+            // Priority 2: Standing near an ask-for-directions NPC and student asks immediately
+            if (GameState.nearbyNpc && !GameState.nearbyNpc.completed && GameState.nearbyNpc.type === 'user_asks_npc') {
+                const res = SpeechEvaluator.evaluateDialogue(candidates, GameState.nearbyNpc);
+                if (res.ok) {
+                    setTranscript(`✅ 偵測成功：「${res.raw || candidates[0]}」`, '🟢');
+                    openNPCDialogue(GameState.nearbyNpc);
+                    completeNPCDialogue(GameState.nearbyNpc);
+                    return true;
+                }
+            }
+
+            // Priority 3: Movement commands (Go straight / Turn right / Turn left)
+            if (!GameState.isMoving) {
+                const move = SpeechEvaluator.parseMovement(candidates);
+                if (move) {
+                    setTranscript(`✅ 執行指令：「${move.raw || candidates[0]}」`, '🟢');
+                    executeMovement(move.cmd);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function handleSpokenInput(candidates) {
+            if (!GameState.started) return;
+            const displayHeard = candidates[0] || '';
+            setTranscript(`🗣️ 你說了：「${displayHeard}」`, '💬');
+
+            // Priority 1: If talking to an NPC, evaluate the ESL sentence pattern
+            if (GameState.activeNpc) {
+                const res = SpeechEvaluator.evaluateDialogue(candidates, GameState.activeNpc);
+                if (res.ok) {
+                    completeNPCDialogue(GameState.activeNpc);
+                } else {
+                    AudioEngine.playSFX('wrong');
+                    const fb = document.getElementById('dlg-feedback');
+                    fb.className = 'mt-2.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold bg-rose-100 text-rose-800 border border-rose-300';
+                    fb.textContent = `❌ ${res.hint}`;
+                    fb.classList.remove('hidden');
+                }
+                return;
+            }
+
+            // Priority 2: If standing next to an unfinished NPC and student already asks "Where's the ...?"
+            if (GameState.nearbyNpc && !GameState.nearbyNpc.completed && GameState.nearbyNpc.type === 'user_asks_npc') {
+                const res = SpeechEvaluator.evaluateDialogue(candidates, GameState.nearbyNpc);
+                if (res.ok) {
+                    openNPCDialogue(GameState.nearbyNpc);
+                    completeNPCDialogue(GameState.nearbyNpc);
+                    return;
+                }
+            }
+
+            // Priority 3: Movement commands (Go straight / Turn right / Turn left)
+            const move = SpeechEvaluator.parseMovement(candidates);
+            if (move) {
+                executeMovement(move.cmd);
+            } else {
+                AudioEngine.playSFX('wrong');
+                showToast('請說出「Go straight.」、「Turn right.」或「Turn left.」來移動喔！', 'warn');
+            }
+        }
+
+        function flashCommandPill(cmd) {
+            const id = cmd === 'left' ? 'pill-left' : cmd === 'right' ? 'pill-right' : 'pill-straight';
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('cmd-active');
+            void el.offsetWidth;
+            el.classList.add('cmd-active');
+        }
+
+        function executeMovement(cmd) {
+            if (GameState.isMoving) return;
+            flashCommandPill(cmd);
+
+            if (cmd === 'left') {
+                GameState.turnFromYaw = DIRS[GameState.dir].yaw;
+                GameState.dir = (GameState.dir + 3) % 4;
+                GameState.turnToYaw = DIRS[GameState.dir].yaw;
+                GameState.turnProgress = 0;
+                AudioEngine.playSFX('turn');
+                showToast(`↰ Turn left! 現在面向 ${DIRS[GameState.dir].name}`, 'info');
+                updateHUD();
+                return;
+            }
+
+            if (cmd === 'right') {
+                GameState.turnFromYaw = DIRS[GameState.dir].yaw;
+                GameState.dir = (GameState.dir + 1) % 4;
+                GameState.turnToYaw = DIRS[GameState.dir].yaw;
+                GameState.turnProgress = 0;
+                AudioEngine.playSFX('turn');
+                showToast(`↱ Turn right! 現在面向 ${DIRS[GameState.dir].name}`, 'info');
+                updateHUD();
+                return;
+            }
+
+            if (cmd === 'straight') {
+                const d = DIRS[GameState.dir];
+                // Horizontal step = 1, Vertical step along Red/Yellow/White streets = 2
+                let nextC = GameState.gridC;
+                let nextR = GameState.gridR;
+                if (d.dc !== 0) {
+                    nextC += d.dc;
+                } else {
+                    if (GameState.gridC !== 2 && GameState.gridC !== 4 && GameState.gridC !== 6) {
+                        AudioEngine.playSFX('wrong');
+                        showToast('🚧 前方是建築物喔！請說 Turn left 或 Turn right 轉向道路。', 'warn');
+                        return;
+                    }
+                    nextR += d.dr * 2;
+                }
+
+                if (!isValidNode(nextC, nextR)) {
+                    AudioEngine.playSFX('wrong');
+                    showToast('🚧 已經到路底了！請說 Turn left 或 Turn right 轉彎。', 'warn');
+                    return;
+                }
+
+                GameState.isMoving = true;
+                GameState.currentLocationName = '';
+                GameState.moveFrom = gridToWorld(GameState.gridC, GameState.gridR);
+                GameState.moveTo = gridToWorld(nextC, nextR);
+                GameState.moveProgress = 0;
+                GameState.gridC = nextC;
+                GameState.gridR = nextR;
+                AudioEngine.playSFX('step');
+            }
+        }
+
+        function onArrivedAtNode() {
+            updateHUD();
+
+            // Check if there is an unfinished NPC at this node
+            const npcHere = GameState.npcs.find(n => !n.completed && n.c === GameState.gridC && n.r === GameState.gridR);
+            GameState.nearbyNpc = npcHere || null;
+            const talkBtn = document.getElementById('btn-talk-npc');
+            if (npcHere) {
+                talkBtn.classList.remove('hidden');
+                // Automatically engage passerby conversation so students practice along the way!
+                openNPCDialogue(npcHere);
+            } else {
+                talkBtn.classList.add('hidden');
+            }
+
+            // Check if Lily reached the target destination!
+            const reached = GameState.targetPlace.doorNodes.some(
+                ([c, r]) => c === GameState.gridC && r === GameState.gridR
+            );
+            if (reached && !GameState.activeNpc) {
+                triggerVictory();
+            } else if (reached && GameState.activeNpc) {
+                // If an NPC happens to be on the door node, victory triggers right after dialogue
+                const checkAfter = setInterval(() => {
+                    if (!GameState.activeNpc) {
+                        clearInterval(checkAfter);
+                        triggerVictory();
+                    }
+                }, 400);
+            }
+        }
+
+        function triggerVictory() {
+            GameState.score += 150;
+            GameState.currentLocationName = GameState.targetPlace.name;
+            updateHUD();
+            AudioEngine.playSFX('victory');
+
+            const done = GameState.npcs.filter(n => n.completed).length;
+            document.getElementById('victory-subtitle').textContent =
+                `Lily 成功到達 ${GameState.targetPlace.name}（${GameState.targetPlace.zh}）了！`;
+            document.getElementById('victory-npcs').textContent = `${done} / ${GameState.npcs.length}`;
+            document.getElementById('victory-score').textContent = `⭐ ${GameState.score}`;
+
+            const vModal = document.getElementById('victory-modal');
+            vModal.classList.remove('hidden');
+            vModal.classList.add('flex');
+
+            AudioEngine.speak(`Hooray! You arrived at the ${GameState.targetPlace.name}! Great job!`);
+        }
+
+        /* =====================================================================
+           9. 2D INTERACTIVE MINI-MAP RENDERER
+           ===================================================================== */
+        function drawMiniMap() {
+            const canvas = document.getElementById('minimap-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width;
+            const H = canvas.height;
+
+            // Map grid c in [0..8], r in [-1.8..7.8] to canvas
+            const toX = (c) => (c / 8.2) * W;
+            const toY = (r) => ((r + 1.8) / 9.8) * H;
+
+            // Background grass
+            ctx.fillStyle = '#97bf74';
+            ctx.fillRect(0, 0, W, H);
+
+            // Warm sandy inner blocks
+            ctx.fillStyle = '#e4b36d';
+            ctx.fillRect(toX(0.2), toY(0), toX(7.8) - toX(0.2), toY(6) - toY(0));
+
+            // Roads
+            ctx.strokeStyle = '#f6efe0';
+            ctx.lineCap = 'round';
+            ctx.lineWidth = Math.max(7, W * 0.036);
+
+            const drawRoad = (c1, r1, c2, r2) => {
+                ctx.beginPath();
+                ctx.moveTo(toX(c1), toY(r1));
+                ctx.lineTo(toX(c2), toY(r2));
+                ctx.stroke();
+            };
+            drawRoad(0.4, 0, 4, 0);     // Cat Street
+            drawRoad(0.4, 2, 7.6, 2);   // Sunny Road
+            drawRoad(0.4, 4, 7.6, 4);   // Happy Road
+            drawRoad(0.4, 6, 7.6, 6);   // Blue Road
+            drawRoad(2, -1.4, 2, 7.4);  // Red Street
+            drawRoad(4, -1.4, 4, 7.4);  // Yellow Road
+            drawRoad(6, -1.4, 6, 6.2);  // White Street
+
+            // Route Hint Path (if unlocked)
+            if (GameState.routeHintPath && GameState.routeHintPath.length > 1) {
+                ctx.save();
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                GameState.routeHintPath.forEach(([c, r], idx) => {
+                    if (idx === 0) ctx.moveTo(toX(c), toY(r));
+                    else ctx.lineTo(toX(c), toY(r));
+                });
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Road Names
+            ctx.fillStyle = '#475569';
+            ctx.font = `900 ${GameState.minimapLarge ? 11 : 8}px Nunito, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText('Cat St', toX(3), toY(0) + 3);
+            ctx.fillText('Sunny Rd', toX(5), toY(2) + 3);
+            ctx.fillText('Happy Rd', toX(1.1), toY(4) + 3);
+            ctx.fillText('Blue Rd', toX(5), toY(6) + 3);
+
+            ctx.save();
+            ctx.translate(toX(2), toY(1)); ctx.rotate(-Math.PI / 2); ctx.fillText('Red St', 0, 3);
+            ctx.restore();
+            ctx.save();
+            ctx.translate(toX(4), toY(3)); ctx.rotate(-Math.PI / 2); ctx.fillText('Yellow Rd', 0, 3);
+            ctx.restore();
+            ctx.save();
+            ctx.translate(toX(6), toY(3)); ctx.rotate(-Math.PI / 2); ctx.fillText('White St', 0, 3);
+            ctx.restore();
+
+            // Place icons & labels
+            for (const p of PLACES) {
+                const px = toX(p.bx);
+                const py = toY(p.bz);
+                const isTarget = GameState.targetPlace && GameState.targetPlace.id === p.id;
+
+                if (isTarget) {
+                    ctx.beginPath();
+                    ctx.arc(px, py, GameState.minimapLarge ? 14 : 9, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(250, 204, 21, 0.75)';
+                    ctx.fill();
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = '#dc2626';
+                    ctx.stroke();
+                }
+
+                ctx.font = `${GameState.minimapLarge ? 14 : 10}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(p.icon, px, py);
+
+                if (GameState.minimapLarge) {
+                    ctx.font = '800 9px Nunito, sans-serif';
+                    ctx.fillStyle = '#1e293b';
+                    ctx.fillText(p.name, px, py + 13);
+                }
+            }
+
+            // NPC dots
+            for (const npc of GameState.npcs) {
+                if (npc.completed) continue;
+                const nx = toX(npc.c);
+                const ny = toY(npc.r);
+                ctx.beginPath();
+                ctx.arc(nx, ny, GameState.minimapLarge ? 5.5 : 4, 0, Math.PI * 2);
+                ctx.fillStyle = npc.type === 'user_asks_npc' ? '#f59e0b' : npc.type === 'ask_user_dest' ? '#0284c7' : '#ec4899';
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
+            // Player Lily arrow
+            if (lilyGroup) {
+                const curC = lilyGroup.position.x / UNIT + 4;
+                const curR = lilyGroup.position.z / UNIT + 3;
+                const lx = toX(curC);
+                const ly = toY(curR);
+                ctx.save();
+                ctx.translate(lx, ly);
+                // 0=N(-PI/2), 1=E(0), 2=S(PI/2), 3=W(PI)
+                const ang = (GameState.dir - 1) * (Math.PI / 2);
+                ctx.rotate(ang);
+                ctx.fillStyle = '#e11d48';
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(7, 0);
+                ctx.lineTo(-5, -5);
+                ctx.lineTo(-3, 0);
+                ctx.lineTo(-5, 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        /* =====================================================================
+           10. UI HELPERS & MISSION MENU
+           ===================================================================== */
+        let toastTimer = null;
+        function showToast(msg, type = 'info') {
+            const banner = document.getElementById('toast-banner');
+            const inner = document.getElementById('toast-inner');
+            const styles = {
+                info: 'bg-sky-600 text-white border-sky-200',
+                success: 'bg-emerald-600 text-white border-emerald-200',
+                warn: 'bg-amber-500 text-amber-950 border-amber-200',
+                error: 'bg-rose-600 text-white border-rose-200'
+            };
+            inner.className = `px-5 py-2.5 rounded-2xl font-extrabold text-sm sm:text-base shadow-xl border-2 text-center max-w-[90vw] ${styles[type] || styles.info}`;
+            inner.textContent = msg;
+            banner.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { banner.style.opacity = '0'; }, 3000);
+        }
+
+        function setTranscript(text, icon = '🎙️') {
+            document.getElementById('transcript-text').textContent = text;
+            document.getElementById('transcript-icon').textContent = icon;
+        }
+
+        function updateMicUI() {
+            const ring = document.getElementById('mic-ring');
+            const label = document.getElementById('mic-label');
+            const btn = document.getElementById('btn-mic');
+            if (VoiceEngine.isListening) {
+                ring.classList.remove('hidden');
+                label.textContent = '聆聽中';
+                btn.classList.remove('from-rose-500', 'to-rose-600');
+                btn.classList.add('from-red-600', 'to-red-700');
+            } else {
+                ring.classList.add('hidden');
+                label.textContent = '說話';
+                btn.classList.remove('from-red-600', 'to-red-700');
+                btn.classList.add('from-rose-500', 'to-rose-600');
+            }
+        }
+
+        function updateAutoListenUI() {
+            const btn = document.getElementById('btn-auto-listen');
+            const dot = document.getElementById('auto-dot');
+            if (VoiceEngine.autoListen) {
+                btn.className = 'game-btn bg-emerald-100 text-emerald-800 border-2 border-emerald-400 rounded-2xl px-3 py-2 text-xs font-extrabold cursor-pointer flex items-center gap-1.5';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse';
+            } else {
+                btn.className = 'game-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-2 border-slate-200 rounded-2xl px-3 py-2 text-xs font-extrabold cursor-pointer flex items-center gap-1.5';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+            }
+        }
+
+        function updateHUD() {
+            if (GameState.targetPlace) {
+                document.getElementById('hud-mission-num').textContent = GameState.mode === 'story' ? (GameState.missionIndex + 1) : 'Free';
+                document.getElementById('hud-target-name').textContent = `Go to the ${GameState.targetPlace.name} (${GameState.targetPlace.zh})`;
+            }
+            document.getElementById('hud-score').textContent = GameState.score;
+            const done = GameState.npcs.filter(n => n.completed).length;
+            document.getElementById('hud-npc-count').textContent = `${done}/${GameState.npcs.length || 3}`;
+            document.getElementById('hud-current-street').textContent = getStreetNameAt(GameState.gridC, GameState.gridR, GameState.dir);
+            document.getElementById('hud-facing').textContent = DIRS[GameState.dir].name;
+        }
+
+        function populateMissionMenu() {
+            const storyGrid = document.getElementById('story-mission-grid');
+            const freeGrid = document.getElementById('free-place-grid');
+            if (!storyGrid || !freeGrid) return;
+
+            storyGrid.innerHTML = '';
+            STORY_MISSIONS.forEach((m, idx) => {
+                const place = getPlaceById(m.targetId);
+                if (!place) return;
+                const btn = document.createElement('button');
+                btn.className = 'game-btn text-left bg-gradient-to-br from-amber-50 to-orange-50 hover:from-amber-100 hover:to-orange-100 border-2 border-amber-300 rounded-2xl p-3 cursor-pointer flex items-center gap-3';
+                btn.innerHTML = `
+                    <div class="w-11 h-11 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0 shadow-sm">${place.icon}</div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-[11px] font-black text-amber-700">Mission ${m.num}</span>
+                            <span class="text-[11px] font-bold text-amber-500">${m.diff}</span>
+                        </div>
+                        <div class="font-black text-slate-800 text-sm truncate">${place.name}</div>
+                        <div class="text-xs font-bold text-slate-500 truncate">${m.title}</div>
+                    </div>
+                `;
+                btn.onclick = () => startMission(m.targetId, 'story', idx);
+                storyGrid.appendChild(btn);
+            });
+
+            freeGrid.innerHTML = '';
+            PLACES.filter(p => !p.isStartOnly).forEach((p) => {
+                const btn = document.createElement('button');
+                btn.className = 'game-btn bg-white hover:bg-sky-50 border-2 border-slate-200 hover:border-sky-300 rounded-2xl p-2.5 cursor-pointer flex flex-col items-center text-center gap-1';
+                btn.innerHTML = `
+                    <span class="text-2xl leading-none">${p.icon}</span>
+                    <span class="text-xs font-black text-slate-800 leading-tight">${p.name}</span>
+                    <span class="text-[11px] font-bold text-slate-500 leading-tight">${p.zh}</span>
+                `;
+                btn.onclick = () => startMission(p.id, 'free', 0);
+                freeGrid.appendChild(btn);
+            });
+        }
+
+        function startMission(targetId, mode = 'story', missionIndex = 0, fromHome = false) {
+            AudioEngine.ensureTone();
+            const wasStarted = GameState.started;
+            GameState.started = true;
+            GameState.mode = mode;
+            GameState.missionIndex = missionIndex;
+            GameState.targetPlace = getPlaceById(targetId);
+
+            // Check if Lily is already standing at one of the new target's door nodes
+            const alreadyAtTarget = wasStarted && GameState.targetPlace.doorNodes.some(
+                ([c, r]) => c === GameState.gridC && r === GameState.gridR
+            );
+
+            // Start from Lily's Home only on the first mission, explicit reset, or if already at that target
+            const shouldResetHome = !wasStarted || fromHome || alreadyAtTarget;
+
+            if (shouldResetHome) {
+                GameState.gridC = 1;
+                GameState.gridR = 0;
+                GameState.dir = 1;
+                GameState.currentLocationName = "Lily's Home";
+            } else {
+                // If Lily arrived facing a dead-end edge, turn her toward the walkable road
+                const curDir = DIRS[GameState.dir];
+                const forwardC = GameState.gridC + curDir.dc;
+                const forwardR = (curDir.dr !== 0 && (GameState.gridC === 2 || GameState.gridC === 4 || GameState.gridC === 6))
+                    ? GameState.gridR + curDir.dr * 2
+                    : (curDir.dr === 0 ? GameState.gridR : -99);
+                if (!isValidNode(forwardC, forwardR)) {
+                    const oppDir = (GameState.dir + 2) % 4;
+                    const opp = DIRS[oppDir];
+                    const oppC = GameState.gridC + opp.dc;
+                    const oppR = (opp.dr !== 0 && (GameState.gridC === 2 || GameState.gridC === 4 || GameState.gridC === 6))
+                        ? GameState.gridR + opp.dr * 2
+                        : (opp.dr === 0 ? GameState.gridR : -99);
+                    if (isValidNode(oppC, oppR)) {
+                        GameState.dir = oppDir;
+                    }
+                }
+            }
+
+            GameState.isMoving = false;
+            GameState.turnFromYaw = DIRS[GameState.dir].yaw;
+            GameState.turnToYaw = DIRS[GameState.dir].yaw;
+            GameState.turnProgress = 1;
+            GameState.camYawOffset = 0;
+            GameState.camPitchOffset = 0;
+
+            const startPos = gridToWorld(GameState.gridC, GameState.gridR);
+            lilyGroup.position.set(startPos.x, 0, startPos.z);
+            lilyGroup.rotation.y = DIRS[GameState.dir].yaw;
+
+            // Position glowing beacon above target landmark
+            const targetWorld = gridToWorld(GameState.targetPlace.bx, GameState.targetPlace.bz);
+            targetBeacon.position.set(targetWorld.x, 0, targetWorld.z);
+
+            spawnMissionNPCs(GameState.targetPlace, [GameState.gridC, GameState.gridR]);
+            closeNPCDialogue();
+
+            document.getElementById('menu-modal').classList.add('hidden');
+            document.getElementById('btn-close-menu').classList.remove('hidden');
+            const vModal = document.getElementById('victory-modal');
+            vModal.classList.add('hidden');
+            vModal.classList.remove('flex');
+            document.getElementById('btn-talk-npc').classList.add('hidden');
+
+            updateHUD();
+            updateAutoListenUI();
+
+            const startLabel = shouldResetHome
+                ? "Lily's Home"
+                : (GameState.currentLocationName || getStreetNameAt(GameState.gridC, GameState.gridR, GameState.dir));
+            if (alreadyAtTarget) {
+                showToast(`你已經在 ${GameState.targetPlace.name} 附近了，改從 Lily's Home 重新出發！`, 'info');
+            } else {
+                showToast(`任務開始！從 ${startLabel} 出發，前往 ${GameState.targetPlace.name}！`, 'success');
+            }
+
+            const ttsIntro = shouldResetHome
+                ? `Let's go to the ${GameState.targetPlace.name}! Say go straight, turn left, or turn right.`
+                : GameState.currentLocationName
+                    ? `Now let's go from the ${GameState.currentLocationName} to the ${GameState.targetPlace.name}! Say go straight, turn left, or turn right.`
+                    : `Now let's go to the ${GameState.targetPlace.name}! Say go straight, turn left, or turn right.`;
+            AudioEngine.speak(ttsIntro);
+        }
+
+        /* =====================================================================
+           11. MAIN 3D ANIMATION LOOP
+           ===================================================================== */
+        function shortestAngleLerp(a, b, t) {
+            let diff = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            return a + diff * t;
+        }
+
+        function animateLoop() {
+            requestAnimationFrame(animateLoop);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            animTime += dt;
+
+            // Animate Lily walking along road
+            if (GameState.isMoving && GameState.moveFrom && GameState.moveTo) {
+                GameState.moveProgress += dt * 1.75;
+                if (GameState.moveProgress >= 1) {
+                    GameState.moveProgress = 1;
+                    GameState.isMoving = false;
+                    lilyGroup.position.set(GameState.moveTo.x, 0, GameState.moveTo.z);
+                    onArrivedAtNode();
+                } else {
+                    const t = GameState.moveProgress;
+                    lilyGroup.position.x = GameState.moveFrom.x + (GameState.moveTo.x - GameState.moveFrom.x) * t;
+                    lilyGroup.position.z = GameState.moveFrom.z + (GameState.moveTo.z - GameState.moveFrom.z) * t;
+                }
+                // Cute walking limb swing
+                const swing = Math.sin(animTime * 14) * 0.65;
+                lilyLimbs.leftLeg.rotation.x = swing;
+                lilyLimbs.rightLeg.rotation.x = -swing;
+                lilyLimbs.leftArm.rotation.x = -swing * 0.7;
+                lilyLimbs.rightArm.rotation.x = swing * 0.7;
+                lilyGroup.position.y = Math.abs(Math.sin(animTime * 14)) * 0.16;
+            } else {
+                // Idle breathing
+                lilyLimbs.leftLeg.rotation.x *= 0.85;
+                lilyLimbs.rightLeg.rotation.x *= 0.85;
+                lilyLimbs.leftArm.rotation.x *= 0.85;
+                lilyLimbs.rightArm.rotation.x *= 0.85;
+                lilyGroup.position.y = 0;
+            }
+
+            // Smooth turning rotation
+            if (GameState.turnProgress < 1) {
+                GameState.turnProgress = Math.min(1, GameState.turnProgress + dt * 5.0);
+                lilyGroup.rotation.y = shortestAngleLerp(GameState.turnFromYaw, GameState.turnToYaw, GameState.turnProgress);
+            }
+
+            // Ambient animations (Bank coin, Park swings, Target beacon, NPC bobbing)
+            if (bankCoinMesh) bankCoinMesh.rotation.z += dt * 1.8;
+            if (swingGroup) swingGroup.rotation.x = Math.sin(animTime * 2.2) * 0.32;
+            if (targetBeacon && targetBeacon.userData.diamond) {
+                targetBeacon.userData.diamond.rotation.y += dt * 2.0;
+                targetBeacon.userData.diamond.position.y = 9.5 + Math.sin(animTime * 3.0) * 0.7;
+            }
+            for (const npc of GameState.npcs) {
+                if (npc.mesh && npc.mesh.userData.marker) {
+                    npc.mesh.userData.marker.position.y = 3.65 + Math.sin(animTime * 3.5 + npc.c) * 0.18;
+                    npc.mesh.userData.marker.lookAt(camera.position);
+                }
+            }
+
+            // Smooth camera tracking
+            if (GameState.camMode === 'overview') {
+                const desiredPos = new THREE.Vector3(0, 68, 30);
+                camera.position.lerp(desiredPos, 0.08);
+                camera.lookAt(0, 0, 2);
+            } else {
+                const facingYaw = lilyGroup.rotation.y + GameState.camYawOffset;
+                const dist = 16;
+                const height = 11.5 + GameState.camPitchOffset * 16;
+                const camX = lilyGroup.position.x - Math.sin(facingYaw) * dist;
+                const camZ = lilyGroup.position.z - Math.cos(facingYaw) * dist;
+                camera.position.lerp(new THREE.Vector3(camX, height, camZ), 0.1);
+                camera.lookAt(
+                    lilyGroup.position.x + Math.sin(facingYaw) * 4,
+                    2.0,
+                    lilyGroup.position.z + Math.cos(facingYaw) * 4
+                );
+            }
+
+            renderer.render(scene, camera);
+            drawMiniMap();
+        }
+
+        /* =====================================================================
+           12. EVENT LISTENERS & INITIALIZATION
+           ===================================================================== */
+        function bindUIEvents() {
+            document.getElementById('btn-mic').onclick = () => {
+                AudioEngine.ensureTone();
+                VoiceEngine.toggle();
+            };
+
+            document.getElementById('btn-auto-listen').onclick = () => {
+                AudioEngine.ensureTone();
+                VoiceEngine.autoListen = !VoiceEngine.autoListen;
+                updateAutoListenUI();
+                if (VoiceEngine.autoListen) {
+                    showToast('已開啟持續聆聽模式！說完會自動繼續聽。', 'success');
+                    if (GameState.started && !VoiceEngine.isListening) VoiceEngine.start(false);
+                } else {
+                    showToast('已關閉持續聆聽，點擊麥克風即可說話。', 'info');
+                    VoiceEngine.stop();
+                }
+            };
+
+            document.getElementById('btn-talk-npc').onclick = () => {
+                if (GameState.nearbyNpc && !GameState.nearbyNpc.completed) {
+                    openNPCDialogue(GameState.nearbyNpc);
+                }
+            };
+
+            document.getElementById('btn-replay-npc').onclick = () => {
+                if (GameState.activeNpc && GameState.activeNpc.spokenPrompt) {
+                    AudioEngine.speak(GameState.activeNpc.spokenPrompt);
+                }
+            };
+
+            document.getElementById('btn-hint-dlg').onclick = () => {
+                document.getElementById('dlg-hint-box').classList.toggle('hidden');
+            };
+
+            document.getElementById('btn-close-dlg').onclick = () => {
+                closeNPCDialogue();
+            };
+
+            document.getElementById('btn-toggle-cam').onclick = () => {
+                const btn = document.getElementById('btn-toggle-cam');
+                if (GameState.camMode === 'follow') {
+                    GameState.camMode = 'overview';
+                    btn.textContent = '🎥 3D 跟隨';
+                } else {
+                    GameState.camMode = 'follow';
+                    GameState.camYawOffset = 0;
+                    GameState.camPitchOffset = 0;
+                    btn.textContent = '🎥 俯瞰地圖';
+                }
+            };
+
+            document.getElementById('btn-toggle-speed').onclick = () => {
+                const btn = document.getElementById('btn-toggle-speed');
+                if (AudioEngine.ttsRate > 0.8) {
+                    AudioEngine.ttsRate = 0.72;
+                    btn.textContent = '🔊 語速: 慢速';
+                } else {
+                    AudioEngine.ttsRate = 0.92;
+                    btn.textContent = '🔊 語速: 正常';
+                }
+            };
+
+            document.getElementById('btn-open-menu').onclick = () => {
+                document.getElementById('menu-modal').classList.remove('hidden');
+            };
+
+            document.getElementById('btn-close-menu').onclick = () => {
+                document.getElementById('menu-modal').classList.add('hidden');
+            };
+
+            const toggleMiniMapSize = () => {
+                GameState.minimapLarge = !GameState.minimapLarge;
+                const canvas = document.getElementById('minimap-canvas');
+                const btn = document.getElementById('btn-toggle-minimap');
+                if (GameState.minimapLarge) {
+                    const maxW = Math.min(440, Math.floor(window.innerWidth * 0.86));
+                    canvas.width = maxW;
+                    canvas.height = Math.floor(maxW * 0.7);
+                    btn.textContent = '縮小';
+                } else {
+                    canvas.width = 240;
+                    canvas.height = 170;
+                    btn.textContent = '放大';
+                }
+            };
+            document.getElementById('btn-toggle-minimap').onclick = toggleMiniMapSize;
+            document.getElementById('minimap-canvas').onclick = toggleMiniMapSize;
+
+            // Optional keyboard fallback for non-mic devices
+            document.getElementById('btn-toggle-fallback').onclick = () => {
+                const box = document.getElementById('fallback-box');
+                box.classList.toggle('hidden');
+                if (!box.classList.contains('hidden')) {
+                    document.getElementById('fallback-input').focus();
+                }
+            };
+            const sendFallback = () => {
+                const input = document.getElementById('fallback-input');
+                const val = input.value.trim();
+                if (!val) return;
+                input.value = '';
+                handleSpokenInput([val]);
+            };
+            document.getElementById('btn-fallback-send').onclick = sendFallback;
+            document.getElementById('fallback-input').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') sendFallback();
+            });
+
+            // Victory modal buttons
+            document.getElementById('btn-victory-menu').onclick = () => {
+                const v = document.getElementById('victory-modal');
+                v.classList.add('hidden');
+                v.classList.remove('flex');
+                document.getElementById('menu-modal').classList.remove('hidden');
+            };
+            document.getElementById('btn-victory-next').onclick = () => {
+                const nextIdx = (GameState.missionIndex + 1) % STORY_MISSIONS.length;
+                startMission(STORY_MISSIONS[nextIdx].targetId, 'story', nextIdx);
+            };
+        }
+
+        window.onload = function () {
+            try {
+                AudioEngine.init();
+                initThreeScene();
+                VoiceEngine.init();
+                updateAutoListenUI();
+                // Request microphone permission immediately on entering the webpage
+                VoiceEngine.requestPermission();
+                populateMissionMenu();
+                bindUIEvents();
+                animateLoop();
+            } catch (err) {
+                console.error('Game initialization error:', err);
+                showToast('3D 場景載入時發生錯誤，請重新整理頁面。', 'error');
+            }
+        };
+    </script>
+</body>
+</html>
